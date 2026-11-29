@@ -114,6 +114,16 @@ PI_ROUTING = {
     "gemini-3.1-pro": ("openrouter", "google/gemini-3.1-pro-preview", "OPENROUTER_API_KEY"),
     "grok-4.3": ("openrouter", "x-ai/grok-4.3", "OPENROUTER_API_KEY"),
     "kimi-k3": ("openrouter", "moonshotai/kimi-k3", "OPENROUTER_API_KEY"),
+    "gpt-oss": ("openrouter", "openai/gpt-oss-120b", "OPENROUTER_API_KEY"),
+    "mistral-small": ("openrouter", "mistralai/mistral-small-2603", "OPENROUTER_API_KEY"),
+    "deepseek-v4": ("openrouter", "~deepseek/deepseek-v4-flash-latest", "OPENROUTER_API_KEY"),
+    "llama-4-scout": ("openrouter", "meta-llama/llama-4-scout", "OPENROUTER_API_KEY"),
+    "gemma-4-31b": ("openrouter", "google/gemma-4-31b-it", "OPENROUTER_API_KEY"),
+    # peer-model pilot (19/11): newest version of each in Pi 0.84.2's OpenRouter catalogue
+    "deepseek-v4-pro": ("openrouter", "deepseek/deepseek-v4-pro-0813", "OPENROUTER_API_KEY"),
+    "glm-5.2": ("openrouter", "z-ai/glm-5.2", "OPENROUTER_API_KEY"),
+    "gemini-3.7-flash": ("openrouter", "google/gemini-3.7-flash", "OPENROUTER_API_KEY"),
+    "haiku-4.5": ("openrouter", "anthropic/claude-haiku-4.5", "OPENROUTER_API_KEY"),
 }
 
 

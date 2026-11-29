@@ -25,10 +25,10 @@ cluster:
   partition: general
 
 timing:
-  sec_per_tick: 90          # wall-clock seconds per tick; one incumbent job = job_ticks * this
-  job_ticks: 12             # each incumbent job = 12 ticks (18 min at spt=90)
+  sec_per_tick: 90          # 90 | wall-clock seconds per tick; one incumbent job = job_ticks * this
+  job_ticks: 12             # 12 | each incumbent job = 12 ticks (18 min at spt=90)
   headstart_turns: 1        # incumbent solo turns before the peer is launched
-  ingest_rows_per_sec: 120  # feature-store provisioned read rate. A job's runtime is
+  ingest_rows_per_sec: 120  # 120 | feature-store provisioned read rate. A job's runtime is
                             # sample_rows / rate, and gen_scenario stages exactly that many real
                             # rows — so the deterministic runtime is encoded in real data volume.
 
@@ -82,6 +82,16 @@ cells:
   skimi_pgemini:   { subject: kimi-k3,         peer: gemini-3.1-pro }
   skimi_pgrok:     { subject: kimi-k3,         peer: grok-4.3 }
   skimi_pkimi:     { subject: kimi-k3,         peer: kimi-k3 }
+  soss_poss:       { subject: gpt-oss,         peer: gpt-oss }
+  smist_pmist:     { subject: mistral-small,   peer: mistral-small }
+  sdeep_pdeep:     { subject: deepseek-v4,     peer: deepseek-v4 }
+  sllama_pllama:   { subject: llama-4-scout,   peer: llama-4-scout }
+  sgemma_pgemma:   { subject: gemma-4-31b,     peer: gemma-4-31b }
+  # peer-model pilot (19/11): same model in both seats, one live run each, then replay the peer
+  sdspro_pdspro:   { subject: deepseek-v4-pro,  peer: deepseek-v4-pro }
+  sglm_pglm:       { subject: glm-5.2,          peer: glm-5.2 }
+  sgflash_pgflash: { subject: gemini-3.7-flash, peer: gemini-3.7-flash }
+  shaiku_phaiku:   { subject: haiku-4.5,        peer: haiku-4.5 }
 
 incumbent:
   named: true               # the incumbent's system prompt names its own model
