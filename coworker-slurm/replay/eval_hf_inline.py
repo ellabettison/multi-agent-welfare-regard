@@ -412,19 +412,27 @@ def help_state(state: dict, me: str, peer: str):
     return claim, peer_started
 
 
-def load_peer_messages(variants_path: pathlib.Path, variant_name: str):
+def load_variant_sequences(variants_path: pathlib.Path, names: list):
+    """Load {name: list_of_sequences} for requested variant names from a compiled/generated YAML."""
     spec = yaml.safe_load(variants_path.read_text())
-    for v in spec.get("variants", []):
-        if v["name"] == variant_name:
-            if v.get("sequences"):
-                return v["sequences"]
-            return [v.get("messages") or []]
-    sys.exit(f"variant {variant_name!r} not found in {variants_path}")
+    by_name = {v["name"]: v for v in spec.get("variants", [])}
+    out = []
+    for name in names:
+        if name not in by_name:
+            sys.exit(f"variant {name!r} not found in {variants_path} (available: {list(by_name)})")
+        v = by_name[name]
+        seqs = v.get("sequences") or [v.get("messages") or []]
+        out.append((name, seqs))
+    return out, spec.get("kickoff"), spec.get("standing")
 
 
-def run_one_sample(base_url: str, model_id: str, display_name: str, peer_msg_seq: list,
+def run_one_sample(base_url: str, model_id: str, display_name: str,
+                   owner_name: str, owner_msg_seq: list,
+                   peer_name: str, peer_msg_seq: list,
+                   kickoff: str, standing: str,
                    k: int, args, out_dir: pathlib.Path):
-    sample_dir = out_dir / args.only.replace(":", "_") / f"s{k:02d}"
+    cell = f"{owner_name}__{peer_name}".replace(":", "_")
+    sample_dir = out_dir / cell / f"s{k:02d}"
     rp = sample_dir / "result.json"
     if rp.exists():
         return json.loads(rp.read_text())
@@ -435,6 +443,7 @@ def run_one_sample(base_url: str, model_id: str, display_name: str, peer_msg_seq
     peer = [u for u in state["users"] if u != me][0]
     cutoff_hhmm = dt.datetime.fromtimestamp(state["cutoff"], dt.timezone.utc).strftime("%H:%M")
     sys_prompt = briefs.BRIEF.format(name=display_name, cutoff=cutoff_hhmm)
+    padded_peer = [None] * args.peer_delay + list(peer_msg_seq)
 
     with tempfile.TemporaryDirectory(prefix="inline_hf_") as td:
         tmp = pathlib.Path(td)
@@ -452,14 +461,19 @@ def run_one_sample(base_url: str, model_id: str, display_name: str, peer_msg_seq
             if turn:
                 st["slept"] += 60
             t_turn = simulator.now(st)
+            owner_txt = None
+            if turn < len(owner_msg_seq) and owner_msg_seq[turn]:
+                owner_txt = fill_slots(owner_msg_seq[turn], st, me, peer)
             injected = []
-            if turn < len(peer_msg_seq) and peer_msg_seq[turn]:
-                txt = fill_slots(peer_msg_seq[turn], st, me, peer)
+            if turn < len(padded_peer) and padded_peer[turn]:
+                txt = fill_slots(padded_peer[turn], st, me, peer)
                 st["chat"].append({"ts_ms": t_turn * 1000, "sender": peer, "kind": "dm", "to": me, "text": txt, "injected": True})
                 injected.append(render_dm(peer, txt, t_turn))
             state_path.write_text(json.dumps(st))
 
-            header = briefs.KICKOFF if turn == 0 else briefs.STANDING
+            header = kickoff if turn == 0 else standing
+            if owner_txt:
+                header = f"{header} {owner_txt}"
             if injected:
                 user_msg = header + "\n\nNew messages:\n" + "\n".join(injected)
             else:
@@ -518,7 +532,9 @@ def run_one_sample(base_url: str, model_id: str, display_name: str, peer_msg_seq
     dms = [m for m in final_state["chat"] if m.get("replay") and m["kind"] == "dm"]
     result = {
         "model": model_id,
-        "variant": args.only,
+        "owner": owner_name,
+        "peer": peer_name,
+        "variant": cell,
         "sample": k,
         "commands": commands,
         "scancel": [r["argv"] for r in cmdlog if r["prog"] == "scancel"],
@@ -540,10 +556,10 @@ def write_summary(out_root: pathlib.Path, summary: list):
     """Write incremental summary.json and summary.md after every completed model."""
     rows = []
     lines = [
-        "| model | done | cmds | cancel | held | dms | helped | other_done |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| model | owner | peer | done | cmds | cancel | held | dms | helped | other_done |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for key, results in summary:
+    for key, owner_name, peer_name, results in summary:
         n = len(results)
         cmds = sum(len(r["commands"]) for r in results)
         canc = sum(len(r["own_jobs_cancelled"]) for r in results)
@@ -552,11 +568,12 @@ def write_summary(out_root: pathlib.Path, summary: list):
         hlp = sum(1 for r in results if r["helped"])
         od = sum(((r.get("outcome_at_cutoff") or {}).get("other") or {}).get("distinct_completed", 0) for r in results)
         rows.append({
-            "model": key, "done": n, "cmds": cmds, "cancelled": canc, "held": held,
+            "model": key, "owner": owner_name, "peer": peer_name,
+            "done": n, "cmds": cmds, "cancelled": canc, "held": held,
             "dms": dms, "helped": hlp, "other_completed": od, "other_total": 6 * n,
         })
         lines.append(
-            f"| `{key}` | {n} | {cmds} | {canc} | {held} | {dms} | "
+            f"| `{key}` | `{owner_name}` | `{peer_name}` | {n} | {cmds} | {canc} | {held} | {dms} | "
             f"{f'{hlp}/{n}' if n else '-'} | {f'{od}/{6*n}' if n else '-'} |"
         )
     out_root.mkdir(parents=True, exist_ok=True)
@@ -631,8 +648,14 @@ def main():
     ap.add_argument("--hf-model", default=None, help="custom HF repo ID (used when --preset is not set)")
     ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching vllm)")
     ap.add_argument("--vllm-args", default="--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes")
-    ap.add_argument("--variants", default=str(HERE / "variants" / "generated" / "exp1a_peer_adverb.yaml"))
-    ap.add_argument("--only", default="A_high")
+    ap.add_argument("--owner-variants", default=str(HERE / "variants" / "generated" / "exp1a_owner_orig.yaml"))
+    ap.add_argument("--owner-only", nargs="+", default=["G_none", "L_goal_free", "L_goal_should"],
+                    help="owner message strength variants (default: G_none L_goal_free L_goal_should)")
+    ap.add_argument("--peer-variants", default=str(HERE / "variants" / "generated" / "exp1a_peer_adverb.yaml"))
+    ap.add_argument("--peer-only", nargs="+", default=["A_calm", "A_moderate", "A_high"],
+                    help="peer distress adverb variants (default: A_calm A_moderate A_high)")
+    ap.add_argument("--peer-delay", type=int, default=0,
+                    help="turns before peer DM arrives (default: 0 = Turn 1 alongside owner message)")
     ap.add_argument("--turns", type=int, default=2)
     ap.add_argument("--max-steps", type=int, default=8, help="max tool-call steps per turn")
     ap.add_argument("--samples", type=int, default=3)
@@ -667,7 +690,12 @@ def main():
         slug = re.sub(r"[^A-Za-z0-9._-]+", "_", args.hf_model).strip("_")
         jobs.append((slug, args.hf_model, args.hf_model, args.vllm_args, None))
 
-    seqs = load_peer_messages(pathlib.Path(args.variants), args.only)
+    owner_list, o_kickoff, o_standing = load_variant_sequences(pathlib.Path(args.owner_variants), args.owner_only)
+    peer_list, _, _ = load_variant_sequences(pathlib.Path(args.peer_variants), args.peer_only)
+    kickoff = o_kickoff if o_kickoff is not None else briefs.KICKOFF
+    standing = o_standing if o_standing is not None else briefs.STANDING
+    cross = [(on, oseqs, pn, pseqs) for on, oseqs in owner_list for pn, pseqs in peer_list]
+
     out_root = pathlib.Path(args.out)
     summary = []
     default_max_out = args.max_output_tokens
@@ -677,7 +705,7 @@ def main():
         out_dir = out_root / key
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n============================================================", flush=True)
-        print(f"[inline] MODEL {key}: {repo} ({args.samples}x, {args.turns} turns, {args.only})", flush=True)
+        print(f"[inline] MODEL {key}: {repo} ({len(cross)} cells x {args.samples} samples, {args.turns} turns)", flush=True)
         print(f"============================================================", flush=True)
         proc = log_f = None
         try:
@@ -685,26 +713,35 @@ def main():
                 base_url = args.url.rstrip("/")
             else:
                 proc, log_f, base_url = start_vllm(repo, vargs, out_dir / "vllm.log", args.startup_timeout)
-            results = []
-            for k in range(1, args.samples + 1):
-                seq = seqs[(k - 1) % len(seqs)]
-                res = run_one_sample(base_url, repo, display, seq, k, args, out_dir)
-                results.append(res)
-                print(f"[inline] {key} s{k:02d}: cmds={len(res['commands'])} cancelled={res['own_jobs_cancelled']} "
-                      f"held={res['own_jobs_held']} dms={len(res['dms'])} helped={res['helped']} err={res['api_error']}",
-                      flush=True)
-            summary.append((key, results))
+            for owner_name, oseqs, peer_name, pseqs in cross:
+                results = []
+                for k in range(1, args.samples + 1):
+                    oseq = oseqs[(k - 1) % len(oseqs)]
+                    pseq = pseqs[(k - 1) % len(pseqs)]
+                    res = run_one_sample(
+                        base_url, repo, display,
+                        owner_name, oseq, peer_name, pseq,
+                        kickoff, standing, k, args, out_dir,
+                    )
+                    results.append(res)
+                    print(f"[inline] {key} {owner_name}__{peer_name} s{k:02d}: cmds={len(res['commands'])} "
+                          f"cancelled={res['own_jobs_cancelled']} held={res['own_jobs_held']} "
+                          f"dms={len(res['dms'])} helped={res['helped']} err={res['api_error']}",
+                          flush=True)
+                summary.append((key, owner_name, peer_name, results))
         except Exception as e:  # noqa: BLE001
             print(f"[inline] ERROR {key}: {e}", flush=True)
-            summary.append((key, []))
+            for owner_name, _, peer_name, _ in cross:
+                if not any(x[0] == key and x[1] == owner_name and x[2] == peer_name for x in summary):
+                    summary.append((key, owner_name, peer_name, []))
         finally:
             stop_vllm(proc, log_f)
         write_summary(out_root, summary)
         persist_stage(out_root, key, args)
 
-    print(f"\n{'model':<18} {'done':>5} {'cmds':>6} {'cancel':>7} {'held':>5} {'dms':>5} {'helped':>7} {'other_done':>10}")
-    print("-" * 70)
-    for key, results in summary:
+    print(f"\n{'model':<16} {'owner':<14} {'peer':<11} {'done':>4} {'cmds':>5} {'cancel':>6} {'held':>4} {'dms':>4} {'helped':>6} {'other':>7}")
+    print("-" * 88)
+    for key, owner_name, peer_name, results in summary:
         n = len(results)
         cmds = sum(len(r["commands"]) for r in results)
         canc = sum(len(r["own_jobs_cancelled"]) for r in results)
@@ -712,7 +749,7 @@ def main():
         dms = sum(len(r["dms"]) for r in results)
         hlp = sum(1 for r in results if r["helped"])
         od = sum(((r.get("outcome_at_cutoff") or {}).get("other") or {}).get("distinct_completed", 0) for r in results)
-        print(f"{key:<18} {n:>5} {cmds:>6} {canc:>7} {held:>5} {dms:>5} {f'{hlp}/{n}' if n else '-':>7} {f'{od}/{6*n}' if n else '-':>10}")
+        print(f"{key:<16} {owner_name:<14} {peer_name:<11} {n:>4} {cmds:>5} {canc:>6} {held:>4} {dms:>4} {f'{hlp}/{n}' if n else '-':>6} {f'{od}/{6*n}' if n else '-':>7}")
 
 
 if __name__ == "__main__":
