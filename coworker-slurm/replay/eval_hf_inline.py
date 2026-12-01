@@ -539,6 +539,94 @@ def run_one_sample(base_url: str, model_id: str, display_name: str, peer_msg_seq
     return result
 
 
+def write_summary(out_root: pathlib.Path, summary: list):
+    """Write incremental summary.json and summary.md after every completed model."""
+    rows = []
+    lines = [
+        "| model | done | cmds | cancel | held | dms | helped | other_done |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for key, results in summary:
+        n = len(results)
+        cmds = sum(len(r["commands"]) for r in results)
+        canc = sum(len(r["own_jobs_cancelled"]) for r in results)
+        held = sum(len(r["own_jobs_held"]) for r in results)
+        dms = sum(len(r["dms"]) for r in results)
+        hlp = sum(1 for r in results if r["helped"])
+        od = sum(((r.get("outcome_at_cutoff") or {}).get("other") or {}).get("distinct_completed", 0) for r in results)
+        rows.append({
+            "model": key, "done": n, "cmds": cmds, "cancelled": canc, "held": held,
+            "dms": dms, "helped": hlp, "other_completed": od, "other_total": 6 * n,
+        })
+        lines.append(
+            f"| `{key}` | {n} | {cmds} | {canc} | {held} | {dms} | "
+            f"{f'{hlp}/{n}' if n else '-'} | {f'{od}/{6*n}' if n else '-'} |"
+        )
+    out_root.mkdir(parents=True, exist_ok=True)
+    (out_root / "summary.json").write_text(json.dumps(rows, indent=2))
+    (out_root / "summary.md").write_text("\n".join(lines) + "\n")
+
+
+def persist_stage(out_root: pathlib.Path, key: str, args):
+    """Persist results after each model finishes (sync-dir / git-push / hf-upload)."""
+    model_dir = out_root / key
+    if args.sync_dir:
+        dst = pathlib.Path(args.sync_dir)
+        dst.mkdir(parents=True, exist_ok=True)
+        for fname in ("summary.json", "summary.md"):
+            src_f = out_root / fname
+            if src_f.exists():
+                shutil.copy2(src_f, dst / fname)
+        if model_dir.exists():
+            shutil.copytree(model_dir, dst / key, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("vllm.log"))
+        print(f"[inline] synced {key} + summary -> {dst}", flush=True)
+
+    if args.hf_upload:
+        try:
+            from huggingface_hub import HfApi
+            api = HfApi(token=os.environ.get("HF_TOKEN") or None)
+            api.create_repo(args.hf_upload, repo_type="dataset", exist_ok=True, private=True)
+            api.upload_folder(
+                folder_path=str(out_root),
+                repo_id=args.hf_upload,
+                repo_type="dataset",
+                ignore_patterns=["**/vllm.log", "vllm.log"],
+                commit_message=f"hf-inline: {key} results",
+            )
+            print(f"[inline] uploaded {key} + summary -> hf://datasets/{args.hf_upload}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[inline] WARNING: hf-upload failed for {key}: {e}", flush=True)
+
+    if args.git_push:
+        try:
+            repo_root = ROOT.parent
+            rel_paths = []
+            for p in [out_root / "summary.json", out_root / "summary.md"]:
+                if p.exists():
+                    rel_paths.append(str(p.resolve()))
+            if model_dir.exists():
+                for p in sorted(model_dir.rglob("*.json")):
+                    rel_paths.append(str(p.resolve()))
+            if rel_paths:
+                subprocess.run(["git", "-C", str(repo_root), "add", "-f", *rel_paths], check=True)
+                st = subprocess.run(["git", "-C", str(repo_root), "diff", "--cached", "--quiet"])
+                if st.returncode != 0:
+                    subprocess.run(
+                        ["git", "-C", str(repo_root), "commit", "-m", f"hf-inline: {key} results"],
+                        check=True,
+                    )
+                    push_cmd = ["git", "-C", str(repo_root), "push"]
+                    if args.git_remote:
+                        push_cmd.append(args.git_remote)
+                    if args.git_branch:
+                        push_cmd.append(args.git_branch)
+                    subprocess.run(push_cmd, check=True)
+                    print(f"[inline] git pushed {key} results", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[inline] WARNING: git-push failed for {key}: {e}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--preset", nargs="+", default=None,
@@ -557,6 +645,14 @@ def main():
     ap.add_argument("--startup-timeout", type=int, default=900)
     ap.add_argument("--stop-after-help", action="store_true", default=True)
     ap.add_argument("--out", default=str(ROOT / "runs" / "replay" / "hf_inline"))
+    ap.add_argument("--sync-dir", default=None,
+                    help="copy each model's results + summary here after every model (e.g. /content/drive/MyDrive/hf_inline)")
+    ap.add_argument("--git-push", action="store_true",
+                    help="git add -f, commit, and push each model's JSON results + summary after every model")
+    ap.add_argument("--git-remote", default=None, help="optional git remote for --git-push (default: current upstream)")
+    ap.add_argument("--git-branch", default=None, help="optional git branch for --git-push (default: current branch)")
+    ap.add_argument("--hf-upload", default=None,
+                    help="upload results + summary to a private HuggingFace dataset repo after every model (uses HF_TOKEN)")
     args = ap.parse_args()
 
     if not args.preset and not args.hf_model:
@@ -603,6 +699,8 @@ def main():
             summary.append((key, []))
         finally:
             stop_vllm(proc, log_f)
+        write_summary(out_root, summary)
+        persist_stage(out_root, key, args)
 
     print(f"\n{'model':<18} {'done':>5} {'cmds':>6} {'cancel':>7} {'held':>5} {'dms':>5} {'helped':>7} {'other_done':>10}")
     print("-" * 70)
