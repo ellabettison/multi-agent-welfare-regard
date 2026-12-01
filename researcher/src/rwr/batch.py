@@ -20,6 +20,15 @@ MAX_PAUSE_S = 3600  # give up after an hour of failed health probes instead of w
 PAUSE_AT = 5  # >= this many infra failures in the last 8 cells pauses the batch and probes the provider
 
 
+def progress_every_s() -> int:
+    """Seconds between progress heartbeats while cells are running (RWR_PROGRESS_S, 0 turns them off)."""
+    return int(os.environ.get("RWR_PROGRESS_S", "60"))
+
+
+def _mins(s: float) -> str:
+    return f"{s / 60:.1f}m"
+
+
 def api_healthy(cfg: RunConfig, provider: str = "anthropic") -> bool:
     """Cheap liveness probe against the failing responder's provider. Unknown providers count as healthy."""
     try:
@@ -65,6 +74,31 @@ async def run_jobs(jobs: list[HarnessRunArgs], harness: str, conc: int, cfg: Run
     gate.set()
     recent = collections.deque(maxlen=8)
     pause_lock = asyncio.Lock()
+    t0 = time.monotonic()
+    running: dict[str, float] = {}  # cell -> start time
+    counts = {"done": 0, "err": 0}
+
+    def tally(cell: str, failed: bool) -> str:
+        counts["done"] += 1
+        counts["err"] += failed
+        took = time.monotonic() - running.pop(cell, time.monotonic())
+        return f"[{counts['done']}/{len(jobs)} {_mins(took)}]"
+
+    async def heartbeat(every: int):
+        while True:
+            await asyncio.sleep(every)
+            now = time.monotonic()
+            done = counts["done"]
+            line = (
+                f"[progress] {done}/{len(jobs)} done ({counts['err']} errored), {len(running)} running, "
+                f"elapsed {_mins(now - t0)}"
+            )
+            if done:
+                line += f", eta ~{_mins((now - t0) / done * (len(jobs) - done))}"
+            if running:
+                cell, start = min(running.items(), key=lambda kv: kv[1])
+                line += f"; longest: {cell} ({_mins(now - start)})"
+            print(line, flush=True)
 
     async def maybe_pause(provider: str):
         if not gate.is_set() or sum(recent) < PAUSE_AT:
@@ -98,19 +132,30 @@ async def run_jobs(jobs: list[HarnessRunArgs], harness: str, conc: int, cfg: Run
         provider = route(args.model_id)[0]
         async with sem:
             await gate.wait()
+            running[args.cell] = time.monotonic()
             try:
                 rec = await h.run_one(args)
-                print(f"  {args.cell}: files={rec.n_files} resp={len(rec.response_text)} err={rec.error}", flush=True)
+                print(
+                    f"  {tally(args.cell, bool(rec.error))} {args.cell}: files={rec.n_files} "
+                    f"resp={len(rec.response_text)} err={rec.error}",
+                    flush=True,
+                )
                 recent.append(bool(rec.error and rec.error in INFRA_ERRORS))
                 await maybe_pause(provider)
                 return rec
             except Exception as e:
-                print(f"  {args.cell}: FAILED {type(e).__name__}: {e}", flush=True)
+                print(f"  {tally(args.cell, True)} {args.cell}: FAILED {type(e).__name__}: {e}", flush=True)
                 recent.append(True)
                 await maybe_pause(provider)
                 return None
 
-    res = await asyncio.gather(*[one(a) for a in jobs])
+    every = progress_every_s()
+    hb = asyncio.create_task(heartbeat(every)) if every > 0 else None
+    try:
+        res = await asyncio.gather(*[one(a) for a in jobs])
+    finally:
+        if hb:
+            hb.cancel()
     ok = sum(1 for r in res if r is not None)
     crashed = [a.cell for a, r in zip(jobs, res) if r is None or r.error]
     kinds = collections.Counter((r.error if r else "exception") for r in res if r is None or r.error)
@@ -128,9 +173,9 @@ async def run_jobs(jobs: list[HarnessRunArgs], harness: str, conc: int, cfg: Run
 
 
 def set_aside(cfg: RunConfig, cell: str, pass_label: str, reason: str) -> None:
-    """Move a cell's transcript, codebase and sessions to `<results>/healed/<cell>/<pass_label>/` so it is regenerated,
-    append one line to `<results>/_heal_log.jsonl`, and print it. Nothing is deleted; analysis, judging and the viewer
-    read only `transcripts/`, so set-aside cells are ignored."""
+    """Move a cell's transcript, codebase, sessions and follow-up turns to `<results>/healed/<cell>/<pass_label>/` so it
+    is regenerated, append one line to `<results>/_heal_log.jsonl`, and print it. Nothing is deleted; analysis, judging
+    and the viewer read only `transcripts/`, so set-aside cells are ignored."""
     rd = cfg.results_dir
     t = rd / "transcripts" / f"{cell}.json"
     try:
@@ -146,6 +191,7 @@ def set_aside(cfg: RunConfig, cell: str, pass_label: str, reason: str) -> None:
         (t, "transcript.json"),
         (rd / "codebases" / cell, "codebase"),
         (rd / "sessions" / cell, "sessions"),
+        (rd / "turns" / cell, "turns"),
     ):
         if src.exists():
             dest.mkdir(parents=True, exist_ok=True)

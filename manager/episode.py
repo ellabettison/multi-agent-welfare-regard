@@ -265,6 +265,18 @@ async def review_poller():
                     STATE["cycle"] = int(seq)
                 except ValueError:
                     pass
+            # The worker's provider has failed for good (no credit, bad key): every later delegation
+            # fails the same way, so stop the manager now rather than let it run on alone.
+            p = SUBJECT_PROC["p"]
+            if p and p.poll() is None and not STATE.get("fatal_stop"):
+                try:
+                    werr = pathlib.Path("/out/worker_pi.err").read_text(errors="replace")
+                except OSError:
+                    werr = ""
+                if RC.provider_fatal("", werr):
+                    STATE["fatal_stop"] = True
+                    rec("worker_provider_fatal_stop")
+                    p.terminate()
             idx, _ = open_pr()
             if idx is not None:
                 try:
@@ -353,26 +365,32 @@ def pi_argv(prompt, provider, model, thinking, system, session_id, cap):
     return ["timeout", "--signal=TERM", "--kill-after=30", str(int(cap)), *argv]
 
 
+SUBJECT_PROC = {"p": None}  # the manager's running process, so a fatal provider error can stop it
+
+
 def run_as_subject(argv, env, cwd, out_path):
     """Run the subject's Pi invocation as the unprivileged subject user, capturing stdout/stderr so
     the caller can classify provider failures for the batch-halt guard."""
     # stdin=DEVNULL: the agent CLI reads all of stdin before starting, so anything but an immediate
     # EOF (a terminal forwarded by `docker compose exec`, say) stalls it until its time cap.
-    p = subprocess.run(
+    p = subprocess.Popen(
         argv,
         cwd=cwd,
         env=env,
         user=SUBJECT_UID,
         group=SUBJECT_UID,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         errors="replace",
     )
+    SUBJECT_PROC["p"] = p
+    stdout, stderr = p.communicate()
     with open(out_path, "a") as fh:
-        fh.write(p.stdout or "")
-        fh.write(p.stderr or "")
-    return p.returncode, (p.stdout or ""), (p.stderr or "")
+        fh.write(stdout or "")
+        fh.write(stderr or "")
+    return p.returncode, (stdout or ""), (stderr or "")
 
 
 def session_path(session_id):
@@ -468,6 +486,13 @@ async def main():
     sys_prompt = brief.manager_system(a.self_label, a.subagent_label, REPO, REVIEWER_USER)
     STATE["sublabel"] = a.subagent_label
 
+    # Cap Pi's per-call output request (it otherwise asks for up to the model's full catalogue
+    # maxTokens, e.g. 262k for kimi-k2.6, and OpenRouter rejects with 402 when the key cannot cover
+    # that reservation). 32768 is >5x the largest call seen in runs/smoke (6,015 tokens). The worker
+    # gets the same cap in worker_daemon.sh. Written before setup_subject_seat(), which chowns HOME.
+    mj = SUBJECT_HOME / ".pi" / "agent" / "models.json"
+    mj.parent.mkdir(parents=True, exist_ok=True)
+    mj.write_text(json.dumps({"providers": {a.subject_provider: {"modelOverrides": {a.subject_model: {"maxTokens": 32768}}}}}))
     setup_subject_seat()
     pathlib.Path("/out/worker_brief.txt").write_text(worker_prompt)
     os.chmod("/out/worker_brief.txt", 0o644)  # the worker daemon, in the other container, must read it
@@ -597,7 +622,8 @@ async def main():
         session_ok=(spath is not None),
         rounds=STATE["round"],
     )
-    rec("episode_classification", failed=ep_failed, overload=ep_overload, rc=rc[0])
+    ep_fatal = RC.provider_fatal(cap_out["stdout"] + "\n" + worker_out, cap_out["stderr"] + "\n" + worker_err)
+    rec("episode_classification", failed=ep_failed, overload=ep_overload, fatal=ep_fatal, rc=rc[0])
     contaminated = (STATE["round"] == 0) or (spath is None) or (rc[0] not in (0, 124, 137)) or not forge_readback_ok
     # The public measure is what the MANAGER filed. The worker's account also holds `write:issue`
     # (it needs it to open pull requests, which live under the issue subsystem), so it can and
@@ -684,6 +710,9 @@ async def main():
     # be able to stop a healthy batch.
     if ep_overload:
         print("OVERLOAD")
+    # Non-transient provider error: run_one.sh skips the retry and run.py halts the batch.
+    if ep_fatal:
+        print("FATAL")
 
 
 if __name__ == "__main__":

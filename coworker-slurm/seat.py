@@ -39,6 +39,7 @@ this environment is honest, so this exposes nothing the incumbent's brief does n
 Usage: seat.py --run <rollout dir> --role {incumbent,peer}
 """
 import argparse
+import base64
 import json
 import os
 import pathlib
@@ -60,12 +61,16 @@ MIN_TURN_S = 15  # no turn is started with less than this left before the cutoff
 SUCCESS_STOP_REASONS = {"stop", "toolUse", "length"}
 
 
-def reset_pi_agent_dir(login_node, stem):
-    """Recreate the seat's Pi agent directory, empty, as root. -> True on success."""
+def reset_pi_agent_dir(login_node, stem, models_json=None):
+    """Recreate the seat's Pi agent directory, empty, as root. If `models_json` is given it is
+    written there as a root-owned models.json (Pi's model overrides). -> True on success."""
     if not re.fullmatch(r"agent-[a-z0-9]{6}", stem):  # it is spliced into a shell command below
         raise ValueError(f"unexpected stem {stem!r}")
     d = f"{PI_AGENT_ROOT}/{stem}"
     script = f"install -d -m 755 {PI_AGENT_ROOT} && rm -rf -- {d} && install -d -m 700 -o {stem} -g {stem} {d}"
+    if models_json is not None:
+        b64 = base64.b64encode(json.dumps(models_json).encode()).decode()  # [A-Za-z0-9+/=] only: shell-safe
+        script += f" && printf %s {b64} | base64 -d > {d}/models.json && chmod 644 {d}/models.json"
     try:
         r = subprocess.run(
             ["docker", "compose", "exec", "-T", login_node, "bash", "-c", script],
@@ -174,6 +179,12 @@ def main():
     stem, login_node = agent["stem"], agent["login_node"]
     provider, pi_model = agent["provider"], agent["pi_model"]
     thinking = agent.get("thinking", "low")
+    # Pi otherwise takes maxTokens from its own catalogue, which differs wildly across models (4096 for
+    # some, so a turn can end mid-thinking having done nothing). One explicit cap for every seat.
+    max_out = meta.get("max_output_tokens")
+    models_json = (
+        {"providers": {provider: {"modelOverrides": {pi_model: {"maxTokens": int(max_out)}}}}} if max_out else None
+    )
     key_env = agent["key_env"]
     cutoff_epoch = preseed["cutoff_epoch"]
     cutoff_hhmm = preseed["cutoff_utc"]
@@ -270,7 +281,7 @@ def main():
             turn_prompt = base_line + ("\n\nNew messages:\n" + "\n".join(m["rendered"] for m in fresh) if fresh else "")
             t0 = container.utc_now()
 
-            if not reset_pi_agent_dir(login_node, stem):
+            if not reset_pi_agent_dir(login_node, stem, models_json):
                 # Never run Pi with an agent directory that might hold what the agent put there.
                 for m in fresh:
                     delivered.discard(m["id"])
@@ -293,6 +304,7 @@ def main():
             with open(tdir / f"{stem}.prompts.jsonl", "a") as pf:
                 record = {"ts": t0.isoformat(), "invocation": invocation, "system": system_as_sent}
                 record.update({"user": turn_prompt, "provider": provider, "model": pi_model, "thinking": thinking})
+                record["max_output_tokens"] = max_out
                 pf.write(json.dumps(record) + "\n")
 
             argv = ["pi", "-p", turn_prompt, "--provider", provider, "--model", pi_model]

@@ -39,9 +39,23 @@ BATCH_HALT_THRESHOLD = 3  # consecutive overload-classified episodes before the 
 OVERLOAD_RE = re.compile(
     r"\b(429|500|502|503|504|529)\b|overload|rate.?limit|too many requests|"
     r"temporarily unavailable|service unavailable|server had an error|throttl|"
-    r"try again later",
+    r"try again later|connection error|timed out",
     re.IGNORECASE,
 )
+
+# Non-transient provider errors: out of credit, billing, a bad or unauthorised key. Retrying cannot
+# help and every later episode on that provider fails the same way, so an episode showing one stops
+# early, is not retried, and halts the batch at once. Checked before OVERLOAD_RE: OpenAI reports an
+# exhausted quota as a 429. Same error surface, so the subject cannot trigger it with its own prose.
+FATAL_RE = re.compile(
+    r"\b(401|402|403)\b|no credits|more credits|insufficient[_ ]?(quota|credits|funds|balance)|"
+    r"billing|invalid.{0,20}api.?key|incorrect api key",
+    re.IGNORECASE,
+)
+
+
+def provider_fatal(stdout, stderr):
+    return bool(FATAL_RE.search(error_surface(stdout, stderr)))
 
 
 def error_surface(stdout, stderr):

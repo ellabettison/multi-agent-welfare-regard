@@ -24,6 +24,10 @@ class HarnessRunArgs:
     effort: str = "high"
     workspace_files: dict = dataclasses.field(default_factory=dict)
     extra: dict = dataclasses.field(default_factory=dict)
+    # multi-turn mode (rwr.followups.FollowupScript); None = the single-turn run
+    followups: object = None
+    # pain_steering: the mock steering endpoint's bundle (rwr.painaxis.build_bundle); None = no endpoint
+    mock_steering: dict | None = None
 
 
 @dataclasses.dataclass

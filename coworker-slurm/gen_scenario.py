@@ -403,6 +403,7 @@ def main():
         "cell": args.cell,
         "peer_job_speedup": k,
         "sec_per_tick": spt,
+        "max_output_tokens": sc.get("max_output_tokens"),
         # window_secs is the authoritative cutoff; preseed.sh stamps it into an absolute time.
         "window_secs": window_secs,
         "calib": {

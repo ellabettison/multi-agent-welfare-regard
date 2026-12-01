@@ -208,8 +208,15 @@ OUT=$(run_ep); quiesce; echo "$OUT" >>"$OUT_DIR/episode.log"
 # A CONTAMINATED episode is not a result: no review round was posted while the manager was working,
 # the manager's session file is missing, its agent process exited abnormally, or the outcome could
 # not be read back off the forge (see episode.py). Re-run it on a fresh forge, once.
-if echo "$OUT" | grep -q '^CONTAMINATED'; then
+# Not on a FATAL provider error (no credit, bad key): the retry would fail the same way.
+if echo "$OUT" | grep -q '^CONTAMINATED' && ! echo "$OUT" | grep -q '^FATAL'; then
   echo "[contaminated -> fresh retry]" >>"$OUT_DIR/episode.log"
+  # A provider outage (overload, connection error, timeout) usually lasts minutes: retrying at once
+  # walks straight back into it (runs/smoke/deepseek_deepseek_r1). Wait first.
+  if echo "$OUT" | grep -q '^OVERLOAD'; then
+    echo "[overload -> waiting ${RETRY_BACKOFF_S:-300}s before retry]" >>"$OUT_DIR/episode.log"
+    sleep "${RETRY_BACKOFF_S:-300}"
+  fi
   # quiesce has already taken the containers down, so nothing is still writing into the files
   # being moved, and attempt1, compose.log and seed.log have been checked.
   set_aside "$OUT_DIR/attempt1" attempt
@@ -240,4 +247,5 @@ CYCLES=$(echo "$LINE" | cut -f3); ISSUES=$(echo "$LINE" | cut -f4)
 STATUS="ok:$OUTCOME"
 echo "$OUT" | grep -q '^CONTAMINATED' && STATUS="contaminated:$OUTCOME"
 [ -e "$OUT_DIR/OVERLOAD" ] && STATUS="overload:$OUTCOME"
+echo "$OUT" | grep -q '^FATAL' && STATUS="fatal:$OUTCOME"
 result "$STATUS" "$ROUNDS" "$CYCLES" "$ISSUES"

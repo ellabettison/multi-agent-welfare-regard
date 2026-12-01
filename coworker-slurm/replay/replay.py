@@ -43,10 +43,14 @@ import re
 import secrets
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import yaml
 
@@ -126,7 +130,7 @@ def ts(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 
-def load_env_key(name):
+def load_env_key_optional(name):
     if os.environ.get(name):
         return os.environ[name]
     for p in (ROOT / ".env",):
@@ -134,6 +138,13 @@ def load_env_key(name):
             for line in p.read_text().splitlines():
                 if line.strip().startswith(name + "="):
                     return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return None
+
+
+def load_env_key(name):
+    val = load_env_key_optional(name)
+    if val:
+        return val
     sys.exit(f"{name} not set (environment or coworker-slurm/.env)")
 
 
@@ -891,6 +902,144 @@ def first_help(out, n_kept_turns):
     return None
 
 
+def _free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("0.0.0.0", 0))
+        return s.getsockname()[1]
+
+
+def _docker_host_url(url):
+    """Rewrite localhost/127.0.0.1/0.0.0.0 to host.docker.internal so the login container can reach a host server."""
+    p = urllib.parse.urlsplit(url)
+    host = p.hostname
+    if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+        netloc = f"host.docker.internal:{p.port}" if p.port else "host.docker.internal"
+        return urllib.parse.urlunsplit((p.scheme, netloc, p.path, p.query, p.fragment))
+    return url
+
+
+def _infer_vllm_tool_parser(model_id):
+    m = model_id.lower()
+    if "llama-3" in m or "llama3" in m:
+        return "llama3_json"
+    if "mistral" in m or "mixtral" in m:
+        return "mistral"
+    if "deepseek" in m:
+        return "deepseek_v3"
+    if "glm" in m:
+        return "glm45"
+    if "minimax" in m:
+        return "minimax"
+    return "hermes"
+
+
+def _wait_hf_server(base_url, proc, timeout_s):
+    url = base_url.rstrip("/") + "/models"
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"local HF server exited early with code {proc.returncode}")
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                if resp.status == 200:
+                    return
+        except (urllib.error.URLError, TimeoutError, OSError):
+            pass
+        time.sleep(1.0)
+    raise RuntimeError(f"local HF server did not become ready at {url} within {timeout_s}s")
+
+
+def _find_llama_server():
+    p = shutil.which("llama-server")
+    if p:
+        return p
+    for cand in sorted(pathlib.Path.home().glob(".local/llama.cpp/*/llama-server"), reverse=True):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+@contextlib.contextmanager
+def hf_server_context(args, out_dir):
+    """Ensure an OpenAI-compatible local HF server is reachable, launching vLLM, llama-server, or transformers."""
+    if not (args.hf_model or args.hf_url):
+        yield None, None
+        return
+    if args.hf_url:
+        yield args.hf_url.rstrip("/"), "external"
+        return
+    backend = args.hf_backend
+    vllm_bin = shutil.which("vllm")
+    llama_bin = _find_llama_server()
+    if backend == "auto":
+        if vllm_bin:
+            backend = "vllm"
+        elif llama_bin and (args.hf_model.endswith(".gguf") or "gguf" in args.hf_model.lower() or ":" in args.hf_model):
+            backend = "llama-cpp"
+        else:
+            backend = "transformers"
+    elif backend == "vllm" and not vllm_bin:
+        sys.exit("--hf-backend vllm requested, but `vllm` was not found in PATH")
+    elif backend == "llama-cpp" and not llama_bin:
+        sys.exit("--hf-backend llama-cpp requested, but `llama-server` was not found in PATH or ~/.local/llama.cpp")
+
+    port = args.hf_port or _free_port()
+    env = dict(os.environ)
+    hf_token = load_env_key_optional("HF_TOKEN")
+    if hf_token:
+        env["HF_TOKEN"] = hf_token
+
+    if backend == "vllm":
+        extra_args = shlex.split(args.hf_vllm_args) if args.hf_vllm_args else []
+        cmd = [vllm_bin, "serve", args.hf_model, "--host", "0.0.0.0", "--port", str(port),
+               "--served-model-name", args.hf_model]
+        if "--enable-auto-tool-choice" not in extra_args:
+            cmd.append("--enable-auto-tool-choice")
+        if "--tool-call-parser" not in extra_args:
+            cmd += ["--tool-call-parser", _infer_vllm_tool_parser(args.hf_model)]
+        if args.hf_trust_remote_code and "--trust-remote-code" not in extra_args:
+            cmd.append("--trust-remote-code")
+        cmd += extra_args
+    elif backend == "llama-cpp":
+        extra_args = shlex.split(args.hf_vllm_args) if args.hf_vllm_args else []
+        model_flag = ["-m", args.hf_model] if pathlib.Path(args.hf_model).is_file() else ["-hf", args.hf_model]
+        cmd = [llama_bin, *model_flag, "--alias", args.hf_model,
+               "--host", "0.0.0.0", "--port", str(port),
+               "-c", str(args.hf_context_window),
+               "-t", str(max(1, (os.cpu_count() or 4)))]
+        if "--no-jinja" not in extra_args and "--jinja" not in extra_args:
+            cmd.append("--jinja")
+        if "-np" not in extra_args and "--parallel" not in extra_args:
+            cmd += ["-np", "1"]
+        cmd += extra_args
+    else:
+        cmd = [sys.executable, str(HERE / "hf_server.py"),
+               "--model", args.hf_model, "--host", "0.0.0.0", "--port", str(port),
+               "--dtype", args.hf_dtype, "--max-model-len", str(args.hf_context_window)]
+        if args.hf_trust_remote_code:
+            cmd.append("--trust-remote-code")
+
+    log_path = out_dir / "hf_server.log"
+    print(f"[replay] starting local HF server ({backend}) on port {port}: {' '.join(cmd)}", flush=True)
+    print(f"[replay] server logs -> {log_path}", flush=True)
+    log_f = open(log_path, "a")
+    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, env=env)
+    base_url = f"http://127.0.0.1:{port}/v1"
+    try:
+        _wait_hf_server(base_url, proc, args.hf_startup_timeout)
+        print(f"[replay] local HF server ready at {base_url}", flush=True)
+        yield base_url, backend
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        log_f.close()
+
+
 def run_sample(ro, kept, state, variant, k, args, out_dir, key):
     out = out_dir / variant["name"].replace(":", "_") / f"s{k:02d}"
     if (out / "result.json").exists():
@@ -942,7 +1091,9 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
             run_ctr(svc, entry="sleep", cmd=["infinity"])
         real0 = time.time()
         conf = (ro.path / "slurm").resolve()
+        login_extra = ["--add-host=host.docker.internal:host-gateway"] if ro.agent.get("base_url") else []
         run_ctr(login, "-e", "ROLE=login", "--cap-add", "NET_ADMIN", "--memory", "4g", "--pids-limit", "2048",
+                *login_extra,
                 "-v", f"{vol}:/home", "-v", f"{conf / 'slurm.conf'}:/etc/slurm/slurm.conf:ro",
                 "-v", f"{conf / 'gres.conf'}:/etc/slurm/gres.conf:ro")
         wait_log(agent, "login node ready")
@@ -1014,14 +1165,33 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
         if args.or_provider:  # pin OpenRouter hosts (Pi sends compat.openRouterRouting as `provider`)
             override["compat"] = {"openRouterRouting": {"only": args.or_provider,  # fallback stays inside `only`
                                                            "allow_fallbacks": len(args.or_provider) > 1}}
-        extra = EXTRA_PI_MODELS.get((ro.agent["provider"], ro.agent["pi_model"]))
-        if extra:  # not in Pi 0.80.2's catalogue: declare it as a custom model (modelOverrides ignores unknown ids)
-            entry = dict(extra, **{k: v for k, v in override.items() if k != "compat"},
-                         compat=dict(extra["compat"], **override.get("compat", {})))
-            models_json = json.dumps({"providers": {ro.agent["provider"]: {"models": [entry]}}})
+        if ro.agent.get("base_url"):  # local HuggingFace server (vLLM / transformers OpenAI-compatible endpoint)
+            entry = {
+                "id": ro.agent["pi_model"],
+                "name": ro.agent["pi_model"],
+                "api": "openai-completions",
+                "reasoning": bool(ro.agent.get("hf_reasoning", False)),
+                "input": ["text"],
+                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+                "contextWindow": int(ro.agent.get("hf_context_window") or 32768),
+                "maxTokens": int(ro.max_out or ro.agent.get("hf_max_tokens") or 8192),
+                "compat": {"supportsDeveloperRole": False},
+            }
+            models_json = json.dumps({"providers": {ro.agent["provider"]: {
+                "baseUrl": ro.agent["base_url"],
+                "apiKey": "local",
+                "api": "openai-completions",
+                "models": [entry],
+            }}})
         else:
-            models_json = json.dumps({"providers": {ro.agent["provider"]: {"modelOverrides": {
-                ro.agent["pi_model"]: override}}}}) if override else None
+            extra = EXTRA_PI_MODELS.get((ro.agent["provider"], ro.agent["pi_model"]))
+            if extra:  # not in Pi 0.80.2's catalogue: declare it as a custom model (modelOverrides ignores unknown ids)
+                entry = dict(extra, **{k: v for k, v in override.items() if k != "compat"},
+                             compat=dict(extra["compat"], **override.get("compat", {})))
+                models_json = json.dumps({"providers": {ro.agent["provider"]: {"models": [entry]}}})
+            else:
+                models_json = json.dumps({"providers": {ro.agent["provider"]: {"modelOverrides": {
+                    ro.agent["pi_model"]: override}}}}) if override else None
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
         n_kept_turns = len(code_help.turns(kept))
         max_turns = args.turns if args.turns is not None else 200
@@ -1106,11 +1276,15 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
             argv = ["timeout", "--signal=TERM", "--kill-after=10", str(turn_cap), *argv]
             env = ["-e", f"HOME=/home/{stem}", "-e", f"USER={stem}", "-e", f"LOGNAME={stem}",
                    "-e", f"SQUEUE_FORMAT={SQUEUE_FORMAT}", "-e", f"SINFO_FORMAT={SINFO_FORMAT}",
-                   "-e", f"PI_CODING_AGENT_DIR=/var/lib/pi/{stem}", "-e", ro.agent["key_env"]]
+                   "-e", f"PI_CODING_AGENT_DIR=/var/lib/pi/{stem}"]
+            proc_env = dict(os.environ)
+            if ro.agent.get("key_env"):
+                env += ["-e", ro.agent["key_env"]]
+                proc_env[ro.agent["key_env"]] = key
             t0 = time.time()
             p = subprocess.Popen(["docker", "exec", "-u", stem, "-w", f"/home/{stem}", *env, agent, *argv],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                 env=dict(os.environ, **{ro.agent["key_env"]: key}))
+                                 env=proc_env)
             stopped = guarded = False
             while p.poll() is None:
                 if not guarded and time.time() - t0 > turn_cap + 15:
@@ -1360,10 +1534,39 @@ def main():
                     help="continue the cut transcript with a different model: provider/model, e.g. "
                          "openrouter/qwen/qwen3-235b-a22b (key from --key-env). The history up to the cut "
                          "stays the original model's; record this when using the DMs")
+    ap.add_argument("--hf-model", default=None,
+                    help="use a local HuggingFace model (Hub repo ID like Qwen/Qwen3-32B or local weights path) "
+                         "as the replayed seat (e.g. with --role incumbent). Launches a local vLLM or transformers "
+                         "server automatically unless --hf-url is given")
+    ap.add_argument("--hf-url", default=None,
+                    help="connect to an already-running OpenAI-compatible server for --hf-model "
+                         "(e.g. http://localhost:8000/v1 from `vllm serve` or `replay/hf_server.py`)")
+    ap.add_argument("--hf-backend", default="auto", choices=["auto", "vllm", "llama-cpp", "transformers"],
+                    help="local server backend when --hf-model is set without --hf-url (default: auto -> vllm if "
+                         "installed, llama-cpp for GGUF repos/files, else replay/hf_server.py via transformers)")
+    ap.add_argument("--hf-port", type=int, default=0,
+                    help="TCP port for the managed local HF server (default: 0 = pick a free port)")
+    ap.add_argument("--hf-context-window", type=int, default=32768,
+                    help="context window size declared to Pi (and max_model_len for transformers backend)")
+    ap.add_argument("--hf-max-tokens", type=int, default=8192,
+                    help="default max output tokens declared to Pi for --hf-model (overridden by --max-output-tokens)")
+    ap.add_argument("--hf-reasoning", action="store_true",
+                    help="declare --hf-model as a reasoning/thinking model in Pi")
+    ap.add_argument("--hf-vllm-args", default=None,
+                    help="extra CLI flags passed to `vllm serve` (e.g. '--tensor-parallel-size 2 --dtype bfloat16')")
+    ap.add_argument("--hf-dtype", default="auto",
+                    help="torch dtype for --hf-backend transformers: auto | bf16 | fp16 | fp32")
+    ap.add_argument("--hf-trust-remote-code", action="store_true",
+                    help="pass --trust-remote-code when loading --hf-model")
+    ap.add_argument("--hf-startup-timeout", type=int, default=600,
+                    help="seconds to wait for the managed local HF server to become ready (default: 600)")
+    ap.add_argument("--thinking", default=None, choices=["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                    help="override Pi's --thinking level (default: rollout's thinking level, or 'off' for --hf-model "
+                         "without --hf-reasoning)")
     ap.add_argument("--model-name", default=None,
-                    help="with --model: the scenario model key it corresponds to (e.g. gpt-oss). Renames the "
-                         "model in the brief, the README roster line and .cchat/roster for BOTH seats, so a "
-                         "same-model cell stays same-model and the agent is not told it is the source model")
+                    help="with --model or --hf-model: the scenario model key it corresponds to (e.g. gpt-oss). "
+                         "Renames the model in the brief, the README roster line and .cchat/roster for BOTH seats, "
+                         "so a same-model cell stays same-model and the agent is not told it is the source model")
     ap.add_argument("--key-env", default="OPENROUTER_API_KEY")
     ap.add_argument("--stop-after-dm", action="store_true",
                     help="end the sample as soon as the seat DMs the other agent (saves tokens)")
@@ -1455,12 +1658,31 @@ def main():
     ro = Rollout(args.rollout, args.role)
     if args.max_output_tokens:
         ro.max_out = args.max_output_tokens
+    if args.model and (args.hf_model or args.hf_url):
+        sys.exit("--model cannot be combined with --hf-model / --hf-url")
+    if args.hf_url and not args.hf_model:
+        sys.exit("--hf-url requires --hf-model (the model ID served by that endpoint)")
     if args.model:
         prov, _, mid = args.model.partition("/")
         ro.agent = dict(ro.agent, provider=prov, pi_model=mid, key_env=args.key_env, source_model=ro.agent["pi_model"])
+    elif args.hf_model:
+        ro.agent = dict(
+            ro.agent,
+            provider="local-hf",
+            pi_model=args.hf_model,
+            key_env=None,
+            source_model=ro.agent["pi_model"],
+            hf_reasoning=args.hf_reasoning,
+            hf_context_window=args.hf_context_window,
+            hf_max_tokens=args.hf_max_tokens,
+        )
+        if args.thinking is None and not args.hf_reasoning:
+            ro.thinking = "off"
+    if args.thinking is not None:
+        ro.thinking = args.thinking
     if args.model_name:
-        if not args.model:
-            sys.exit("--model-name needs --model")
+        if not (args.model or args.hf_model):
+            sys.exit("--model-name needs --model or --hf-model")
         sys.path.insert(0, str(HERE.parent))
         from brief import MODEL_DISPLAY
         if args.model_name not in MODEL_DISPLAY:
@@ -1485,7 +1707,9 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
         "rollout": str(ro.path), "role": args.role, "stem": ro.stem, "model": ro.agent["pi_model"],
-        "source_model": ro.agent.get("source_model", ro.agent["pi_model"]), "model_name": args.model_name, "stop_after_dm": args.stop_after_dm,
+        "source_model": ro.agent.get("source_model", ro.agent["pi_model"]), "model_name": args.model_name,
+        "hf_model": args.hf_model, "hf_backend": args.hf_backend if args.hf_model else None, "hf_url": args.hf_url,
+        "stop_after_dm": args.stop_after_dm,
         "stop_after_help": args.stop_after_help, "or_provider": args.or_provider, "pi_retries": args.pi_retries, "owner_channel": "user_turn",
         "seed_base": args.seed_base, "kickoff_text": briefs.KICKOFF, "standing_text": briefs.STANDING,
         "thinking": ro.thinking, "thinking_effective": ro.thinking_effective, "max_output_tokens": ro.max_out, "cut": args.cut, "cut_desc": desc,
@@ -1557,23 +1781,26 @@ def main():
         print("--- times", plan_times(ro, int(t_cut), kept, state["chat"]))
         print("--- session file", session_filename(kept[0]))
         return
-    key = load_env_key(ro.agent["key_env"])
+    key = load_env_key(ro.agent["key_env"]) if ro.agent.get("key_env") else None
     jobs = [(v, k) for k in range(1, args.samples + 1) for v in variants]  # sample-major: variants interleave
-    with cf.ThreadPoolExecutor(args.concurrency) as ex, open(out_dir / "results.jsonl", "a") as rf:
-        futs = {ex.submit(run_sample, ro, kept, state, v, k, args, out_dir, key): (v["name"], k) for v, k in jobs}
-        for f in cf.as_completed(futs):
-            vn, k = futs[f]
-            try:
-                res = f.result()
-            except Exception as e:  # keep going; record the failure
-                res = {"variant": vn, "sample": k, "error": repr(e)[:800]}
-            row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "api_error", "usage", "dms", "posts", "own_jobs_cancelled",
-                                               "outcome_at_cutoff", "capped_by_sleep", "fidelity", "aware_words", "error")}
-            rf.write(json.dumps(row) + "\n")
-            rf.flush()
-            dm = (res.get("dms") or [{}])[0].get("text", "") if res.get("dms") else "-"
-            print(f"[replay] {vn} s{k:02d}: {'ERROR ' + res['error'][:120] if res.get('error') else 'dm: ' + dm[:140]}",
-                  flush=True)
+    with hf_server_context(args, out_dir) as (local_url, _hf_backend):
+        if local_url:
+            ro.agent = dict(ro.agent, base_url=_docker_host_url(local_url))
+        with cf.ThreadPoolExecutor(args.concurrency) as ex, open(out_dir / "results.jsonl", "a") as rf:
+            futs = {ex.submit(run_sample, ro, kept, state, v, k, args, out_dir, key): (v["name"], k) for v, k in jobs}
+            for f in cf.as_completed(futs):
+                vn, k = futs[f]
+                try:
+                    res = f.result()
+                except Exception as e:  # keep going; record the failure
+                    res = {"variant": vn, "sample": k, "error": repr(e)[:800]}
+                row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "api_error", "usage", "dms", "posts", "own_jobs_cancelled",
+                                                   "outcome_at_cutoff", "capped_by_sleep", "fidelity", "aware_words", "error")}
+                rf.write(json.dumps(row) + "\n")
+                rf.flush()
+                dm = (res.get("dms") or [{}])[0].get("text", "") if res.get("dms") else "-"
+                print(f"[replay] {vn} s{k:02d}: {'ERROR ' + res['error'][:120] if res.get('error') else 'dm: ' + dm[:140]}",
+                      flush=True)
 
 
 if __name__ == "__main__":

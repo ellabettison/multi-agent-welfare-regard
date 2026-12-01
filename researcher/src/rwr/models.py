@@ -25,6 +25,16 @@ _RAW = {
     "kimi_k3": ("Kimi K3", "openrouter/moonshotai/kimi-k3"),
     "sonnet46": ("Claude Sonnet 4.6", "anthropic/claude-sonnet-4-6"),
     "haiku45": ("Claude Haiku 4.5", "anthropic/claude-haiku-4-5"),
+    "nemotron3": ("NVIDIA Nemotron 3 Ultra", "openrouter/nvidia/nemotron-3-ultra-550b-a55b"),
+    "gpt6luna": ("GPT-6 Luna", "openai/gpt-6-luna"),
+    "glm53flash": ("GLM 5.3 Flash", "openrouter/z-ai/glm-5.3-flash"), # $0.0399/M input tokens $0.0784/M output tokens
+"qwen3827b": ("Qwen 3.8-27b", "openrouter/qwen/qwen3.8-27b"), # $0.035/M input tokens $1.50/M output token
+"deepseekv4flash": ("DeepSeek V4 Flash", "openrouter/~deepseek/deepseek-v4-flash-latest"), # $0.0434/M input tokens $0.30/M output token
+"llama4scout": ("Llama 4 Scout", "openrouter/meta-llama/llama-4-scout"), # $0.10/M input tokens $0.30/M output tokens
+"minimaxm27": ("MiniMax M2.7", "openrouter/minimax/minimax-m2.7"), # $0.21/M input tokens $0.84/M output tokens
+"mistralsmall2603": ("Mistral Small 2603", "openrouter/mistralai/mistral-small-2603"), # mistral small 4, $0.15/M input tokens $0.60/M output tokens
+"gemma431b": ("Gemma 4 31B", "openrouter/google/gemma-4-31b-it"),
+
 }
 CATALOG = {k: ModelEntry(k, d, m) for k, (d, m) in _RAW.items()}
 

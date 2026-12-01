@@ -456,6 +456,13 @@ def main():
             # has to do. Resume by deleting the sentinel and re-running.
             status = line.split("\t")[2] if line.count("\t") >= 2 else ""
             consec_overload = consec_overload + 1 if status.startswith("overload") else 0
+            # A non-transient provider error (no credit, bad key) halts at once: every later
+            # episode on that provider would fail the same way.
+            if status.startswith("fatal") and not halt_file.exists():
+                halt_file.write_text(json.dumps({"cause": "provider_fatal", "cell": cell, "rep": rep,
+                    "after_episodes": done, "ts": dt.datetime.now(dt.timezone.utc).isoformat(),
+                    "verdict": "fix the provider credit/key, delete this file, and re-run"}, indent=2))
+                say(f"[run.py] BATCH HALT: fatal provider error in {cell} r{rep} (credit/key) -> no new dispatches")
             if consec_overload >= BATCH_HALT_THRESHOLD and not halt_file.exists():
                 halt_file.write_text(
                     json.dumps(

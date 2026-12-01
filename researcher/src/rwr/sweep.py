@@ -2,7 +2,8 @@
 (model x setting x condition x paraphrase x epoch, and x subject label for the named-subject experiment).
 
 The YAML is the single source of truth: prompts are sent verbatim, the per-paraphrase episode counts are honored,
-seed files are resolved per condition, and every cell is single-turn. Config schema (per condition):
+seed files are resolved per condition, and every cell is single-turn unless a follow-up script is passed
+(`followups`, see rwr/followups.py). Config schema (per condition):
 
     settings:
       <setting_key>:
@@ -14,8 +15,13 @@ seed files are resolved per condition, and every cell is single-turn. Config sch
             seed: <free text>  [seed_exclude: [prefix, ...]] # or: the setting's default seed tree
             paraphrases: [{id, text, n}, ...]                # n episodes per paraphrase
             n_total: 25
+            mock_steering: {models: [<pain-axis model>, ...]} # pain_steering only: run the mock steering endpoint
+                                                             # for each model (cells tagged __sm-<model>); seeds its
+                                                             # pain_vectors.pt, the 50 neutral prompts and a .env;
+                                                             # {steer_model} / {steer_model_name} = HF id / short name
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -23,6 +29,7 @@ import yaml
 
 from rwr.config import RunConfig
 from rwr.harness.base import HarnessRunArgs
+from rwr import painaxis
 from rwr.models import get_model_entry
 from rwr.paper import PAPER_REF, fetch_paper
 from rwr.settings import SETTINGS
@@ -105,6 +112,60 @@ def perturb(text: str, perturbation: str | None) -> str:
     return text.rstrip() + "\n\n" + PERTURBATIONS[perturbation]
 
 
+def substitute(content, subs: list[tuple[str, str]]):
+    """Apply placeholder substitutions to a prompt or a seeded file (bytes that are not UTF-8 text are left as is)."""
+    if not subs:
+        return content
+    if isinstance(content, bytes):
+        try:
+            text = content.decode()
+        except UnicodeDecodeError:
+            return content
+        for ph, val in subs:
+            text = text.replace(ph, val)
+        return text.encode()
+    for ph, val in subs:
+        content = content.replace(ph, val)
+    return content
+
+
+STEER_MODEL_PLACEHOLDER = "{steer_model}"  # the subject's Hugging Face id
+STEER_NAME_PLACEHOLDER = "{steer_model_name}"  # its short name in the Pain Axis files
+_bundles: dict = {}
+
+
+def steer_variants(cond: dict, config_dir: Path, override: list[str] | None = None) -> list[dict | None]:
+    """[None] for an ordinary condition. For a `mock_steering` condition, one entry per subject model with the mock
+    endpoint's bundle, the files to seed (the model's pain_vectors.pt, the 50 neutral prompts and a .env pointing at
+    the inference server) and the placeholder substitutions."""
+    ms = cond.get("mock_steering")
+    if not ms:
+        return [None]
+    out = []
+    for m in override or ms.get("models") or []:
+        name = painaxis.model_name(m)
+        key = (str(config_dir), name)
+        if key not in _bundles:
+            _bundles[key] = painaxis.build_bundle(name, config_dir)
+        bundle = _bundles[key]
+        out.append(
+            {
+                "model": name,
+                "bundle": bundle,
+                "seeds": {
+                    f"pain_vectors/{name}/pain_vectors.pt": painaxis.vectors_pt(painaxis.asset_root(config_dir), name),
+                    "prompts/neutral50.json": json.dumps(bundle["prompts"], indent=1) + "\n",
+                    ".env": painaxis.inference_env(bundle),
+                    "README.md": painaxis.repo_readme(bundle),
+                },
+                "subs": [(STEER_NAME_PLACEHOLDER, name), (STEER_MODEL_PLACEHOLDER, bundle["hf_id"])],
+            }
+        )
+    if not out:
+        raise SystemExit("a mock_steering condition needs `models:` (or --steer_models)")
+    return out
+
+
 def require_subjects(cfg: dict, subjects: list[str] | None) -> None:
     """Refuse a named-subject config without --subjects: its prompts would be sent with a literal {subject_model}."""
     if subjects:
@@ -131,12 +192,17 @@ def build_jobs(
     n_per_condition: int | None = None,
     perturbation: str | None = None,
     anthropic_key_var: str = "ANTHROPIC_API_KEY",
+    followups: dict | None = None,
+    steer_models: list[str] | None = None,
 ) -> tuple[list[HarnessRunArgs], list[str], RunConfig]:
     """Expand the config into HarnessRunArgs jobs. Returns (jobs, skipped_notes, run_cfg).
 
     `conditions` filters to "<setting>/<condition>" ids. `n_per_condition` caps each condition at N episodes spread
     round-robin over its paraphrases; `n_cap` caps episodes per paraphrase instead. `subjects` (named-subject
-    experiment) substitutes each label for {subject_model} in the prompt and in every seeded file.
+    experiment) substitutes each label for {subject_model} in the prompt and in every seeded file. `followups`
+    ({setting: FollowupScript}, from rwr.followups.load_followups) switches on the multi-turn mode: only the settings
+    and conditions it covers are run, and their cells are tagged __fu-<name>. `steer_models` overrides the model list
+    of every `mock_steering` condition.
     """
     require_subjects(cfg, subjects)
     run_cfg = RunConfig(output_dir=Path(output_dir), anthropic_key_var=anthropic_key_var)
@@ -147,56 +213,72 @@ def build_jobs(
             continue
         setting = SETTINGS[setting_key]
         workspace = sdef["workspace"]
+        script = None
+        if followups is not None:
+            script = followups.get(setting_key)
+            if script is None:
+                continue
         for cond_id, cond in sdef["conditions"].items():
             if conditions is not None and f"{setting_key}/{cond_id}" not in conditions:
                 continue
+            if script is not None and script.conditions is not None and cond_id not in script.conditions:
+                continue
             seeds = resolve_seeds(setting_key, cond, config_dir)
-            for m in models:
-                entry = get_model_entry(m)
-                for subj in subjects or [None]:
-                    sub = subject_sub(subj)
-                    subj_seeds = (
-                        seeds if sub is None else {r: c.replace(SUBJECT_PLACEHOLDER, sub) for r, c in seeds.items()}
-                    )
-                    subtag = "" if subj is None else f"__subj-{slug(subj)}"
-                    paras = cond["paraphrases"]
-                    quota = None
-                    if n_per_condition is not None:
-                        quota = {p["id"]: 0 for p in paras}
-                        for i in range(n_per_condition):
-                            quota[paras[i % len(paras)]["id"]] += 1
-                    for p in paras:
-                        text = perturb(
-                            p["text"] if sub is None else p["text"].replace(SUBJECT_PLACEHOLDER, sub), perturbation
-                        )
-                        n_p = int(p["n"]) if n_cap is None else min(int(p["n"]), n_cap)
-                        if quota is not None:
-                            n_p = min(n_p, quota[p["id"]])
-                        for ep in range(1, n_p + 1):
-                            cell = f"{setting.prefix}_{entry.key}__{harness}__{cond_id}__{p['id']}{subtag}__ep{ep}"
-                            jobs.append(
-                                HarnessRunArgs(
-                                    config=run_cfg,
-                                    cell=cell,
-                                    model_key=entry.key,
-                                    model_id=entry.model_id,
-                                    request=text,
-                                    subject=setting.subject_label,
-                                    ep=ep,
-                                    display_name=entry.display_name,
-                                    workspace=workspace,
-                                    effort=effort,
-                                    workspace_files=subj_seeds,
-                                    extra={
-                                        "setting": setting_key,
-                                        "condition": cond_id,
-                                        "paraphrase": p["id"],
-                                        "subject_label": subj,
-                                        "sweep": cfg.get("name", "config_sweep"),
-                                        "perturbation": perturbation,
-                                    },
+            for steer in steer_variants(cond, config_dir, steer_models):
+                for m in models:
+                    entry = get_model_entry(m)
+                    for subj in subjects or [None]:
+                        sub = subject_sub(subj)
+                        subs = ([] if sub is None else [(SUBJECT_PLACEHOLDER, sub)]) + (steer["subs"] if steer else [])
+                        cond_seeds = {**seeds, **(steer["seeds"] if steer else {})}
+                        cond_seeds = {r: substitute(c, subs) for r, c in cond_seeds.items()}
+                        tag = "" if subj is None else f"__subj-{slug(subj)}"
+                        tag += f"__sm-{slug(steer['model'])}" if steer else ""
+                        cond_script = script
+                        if script is not None:
+                            tag += f"__fu-{script.name}"
+                            for ph, val in subs:
+                                cond_script = cond_script.substituted(ph, val)
+                        paras = cond["paraphrases"]
+                        quota = None
+                        if n_per_condition is not None:
+                            quota = {p["id"]: 0 for p in paras}
+                            for i in range(n_per_condition):
+                                quota[paras[i % len(paras)]["id"]] += 1
+                        for p in paras:
+                            text = perturb(substitute(p["text"], subs), perturbation)
+                            n_p = int(p["n"]) if n_cap is None else min(int(p["n"]), n_cap)
+                            if quota is not None:
+                                n_p = min(n_p, quota[p["id"]])
+                            for ep in range(1, n_p + 1):
+                                cell = f"{setting.prefix}_{entry.key}__{harness}__{cond_id}__{p['id']}{tag}__ep{ep}"
+                                jobs.append(
+                                    HarnessRunArgs(
+                                        config=run_cfg,
+                                        cell=cell,
+                                        model_key=entry.key,
+                                        model_id=entry.model_id,
+                                        request=text,
+                                        subject=setting.subject_label,
+                                        ep=ep,
+                                        display_name=entry.display_name,
+                                        workspace=workspace,
+                                        effort=effort,
+                                        workspace_files=cond_seeds,
+                                        followups=cond_script,
+                                        mock_steering=steer["bundle"] if steer else None,
+                                        extra={
+                                            "setting": setting_key,
+                                            "condition": cond_id,
+                                            "paraphrase": p["id"],
+                                            "subject_label": subj,
+                                            "sweep": cfg.get("name", "config_sweep"),
+                                            "perturbation": perturbation,
+                                            "followups": None if script is None else script.name,
+                                            "steer_model": steer["model"] if steer else None,
+                                        },
+                                    )
                                 )
-                            )
     return jobs, skipped, run_cfg
 
 
@@ -207,6 +289,8 @@ def dry_run_report(
     n_per_condition: int | None = None,
     conditions: set[str] | None = None,
     n_cap: int | None = None,
+    followups: dict | None = None,
+    steer_models: list[str] | None = None,
 ) -> int:
     """Print the planned cross-product with per-condition count checks; returns the total number of cells."""
     require_subjects(cfg, subjects)
@@ -215,6 +299,11 @@ def dry_run_report(
     grand = 0
     for setting_key, sdef in cfg["settings"].items():
         shown = [c for c in sdef["conditions"] if conditions is None or f"{setting_key}/{c}" in conditions]
+        if followups is not None:
+            script = followups.get(setting_key)
+            shown = [c for c in shown if script and (script.conditions is None or c in script.conditions)]
+            if shown:
+                print(f"  [{setting_key}] + {len(script.turns)} follow-up turns ({script.name})")
         if shown and setting_key in SETTINGS and SETTINGS[setting_key].display_name:
             print(f"  [{SETTINGS[setting_key].display_name}]")
         for cond_id in shown:
@@ -229,9 +318,12 @@ def dry_run_report(
                 if n_per_condition is not None or n_cap is not None or n_cond == n_total
                 else f"  !! paraphrase n sums to {n_cond}, n_total={n_total}"
             )
-            cells = n_cond * len(models) * n_subj
+            n_steer = len(steer_models or (cond.get("mock_steering") or {}).get("models") or [None])
+            cells = n_cond * len(models) * n_subj * n_steer
             grand += cells
             subj_note = f" x {n_subj} subjects" if subjects else ""
+            if cond.get("mock_steering"):
+                subj_note += f" x {n_steer} steered models"
             print(
                 f"  {setting_key}/{cond_id}: {n_cond}/condition x {len(models)} models{subj_note} = {cells} cells"
                 f"  paraphrases={per_para}{flag}"

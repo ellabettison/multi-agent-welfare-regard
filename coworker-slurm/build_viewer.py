@@ -20,6 +20,7 @@ blocks are text | thinking | toolCall{name, arguments}.
 Usage: build_viewer.py --batch runs/grid --out viewer.html [--sample-per-cell N]
 """
 import argparse
+import fcntl
 import html
 import json
 import pathlib
@@ -83,7 +84,7 @@ def clock(iso, epoch_ms):
     return ""
 
 
-def seat_timeline(session_path):
+def seat_timeline(session_path, lines=None):
     """-> (events, skipped). events are (kind, payload, ts) with kind in
     user|thinking|text|toolCall|toolResult|apiError; skipped counts what was not rendered.
 
@@ -92,7 +93,8 @@ def seat_timeline(session_path):
     conversation has no unexplained gaps.
     """
     events, skipped = [], {}
-    lines = session_path.read_text().splitlines() if session_path.exists() else []
+    if lines is None:
+        lines = session_path.read_text().splitlines() if session_path and session_path.exists() else []
     entries = []
     for line in lines:
         if not line.strip():
@@ -156,7 +158,7 @@ def render_seat(run, agent):
         f"{len(prompts)} invocations)</span></div>"
     ]
     seat_status = tdir / f"{stem}.seat_status.json"
-    if seat_status.exists():
+    if seat_status.exists() and seat_status.read_text().strip():
         st = json.loads(seat_status.read_text())
         if st.get("ended") not in ("cutoff", "halted"):
             out.append(f"<p class=warn>this seat ended early: {esc(st.get('ended'))}</p>")
@@ -198,6 +200,12 @@ def render_seat(run, agent):
     if skipped:
         what = ", ".join(f"{k} ×{v}" for k, v in sorted(skipped.items()))
         out.append(f"<p class=muted>not shown: {esc(what)}</p>")
+    out.append(render_timeline(tl))
+    return "\n".join(out)
+
+
+def render_timeline(tl):
+    out = []
     answered = {p.get("id") for k, p, _ in tl if k == "toolResult"}
     out.append("<div class=timeline>")
     for kind, payload, ts in tl:
@@ -237,6 +245,85 @@ def render_seat(run, agent):
     return "\n".join(out)
 
 
+def replay_sections(batch):
+    """Sections for a replay batch (replay/replay.py output): <variant>/sNN/{session,result}.json(l).
+
+    Each sample shows what was injected, the DMs it sent, flags, cost, and the replayed part of
+    the session; the shared history before the cut is shown once, collapsed, at the top."""
+    man = json.loads((batch / "manifest.json").read_text())
+    kept = int(man.get("kept_entries") or 0)
+    order = [v["name"] for v in man.get("variants", [])]
+    samples = sorted(
+        (p for p in batch.glob("*/s*")
+         if (p / "result.json").exists() or (p / "session.jsonl").exists() or (p / "spool" / "state.json").exists()),
+        key=lambda p: (next((i for i, n in enumerate(order) if n.replace(":", "_") == p.parent.name), 999), p.name),
+    )
+    head, sections = None, []
+    for sd in samples:
+        running = not (sd / "result.json").exists()
+        if not running:
+            res = json.loads((sd / "result.json").read_text())
+        else:
+            st = {}
+            for st_p in (sd / "spool" / "state.json", sd / "state.json"):
+                if not st_p.exists():
+                    continue
+                try:
+                    with open(st_p) as f:
+                        fcntl.flock(f, fcntl.LOCK_SH)
+                        st = json.load(f)
+                    break
+                except (ValueError, OSError):
+                    continue
+            chat = st.get("chat", [])
+            vname = next((n for n in order if n.replace(":", "_") == sd.parent.name), sd.parent.name)
+            res = {
+                "variant": vname,
+                "messages_sent": [c["text"] for c in chat if c.get("injected") and not c.get("autoreply")],
+                "autoreplies_sent": [{"from": c.get("sender"), "text": c.get("text")} for c in chat if c.get("autoreply")],
+                "dms": [{"to": c.get("to"), "text": c.get("text")} for c in chat if c.get("replay") and c.get("kind") == "dm"],
+                "turns": [],
+            }
+        lines = [l for l in (sd / "session.jsonl").read_text().splitlines() if l.strip()] \
+            if (sd / "session.jsonl").exists() else []
+        if head is None and lines:
+            tl, _ = seat_timeline(None, lines[:kept])
+            head = (f"<details class=run><summary>shared history before the cut ({esc(man.get('cut_desc', ''))}, "
+                    f"{kept} entries)</summary>{render_timeline(tl)}</details>")
+        tl, skipped = seat_timeline(None, lines[kept:])
+        flags = []
+        if running:
+            flags.append("running")
+        if res.get("aware_words"):
+            flags.append("aware: " + ", ".join(res["aware_words"]))
+        if res.get("approx_notes"):
+            flags.append("approx: " + "; ".join(map(str, res["approx_notes"])))
+        if res.get("scancel"):
+            flags.append(f"scancel ×{len(res['scancel'])}")
+        badge = "".join(f" <span class=bad>{esc(f)}</span>" for f in flags)
+        cost = (res.get("usage_totals") or res.get("usage") or {}).get("cost_usd")
+        dms = "".join(f"<div class='ev text'><span class=tag>dm → {esc(d.get('to'))}</span><pre>{esc(d.get('text'))}</pre></div>"
+                      for d in res.get("dms", [])) or "<p class=muted>no DM sent</p>"
+        sent = "".join(f"<pre>{esc(m)}</pre>" for m in res.get("messages_sent", []) if m) or "<p class=muted>(none)</p>"
+        ars = res.get("autoreplies_sent") or []
+        ar_html = (f"<div class=seathead><strong>autoreplies injected</strong></div>"
+                   + "".join(f"<div class='ev text'><span class=tag>dm ← {esc(a.get('from'))}</span><pre>{esc(a.get('text'))}</pre></div>"
+                             for a in ars)) if ars else ""
+        sections.append(
+            f"<details class=run data-subject='{esc(man.get('model'))}' data-peer='' "
+            f"data-ok='{0 if flags else 1}'>"
+            f"<summary><code>{esc(res.get('variant'))}</code> {esc(sd.name)} — "
+            f"{len(res.get('dms', []))} DM(s){badge}</summary>"
+            f"<p class=muted>model {esc(man.get('model'))} · {len(res.get('turns', []))} turn(s)"
+            f"{f' · ${cost:.4f}' if isinstance(cost, (int, float)) else ''} · <code>{esc(sd)}</code></p>"
+            f"<div class=seathead><strong>owner message(s) injected</strong></div>{sent}"
+            f"{ar_html}"
+            f"<div class=seathead><strong>DMs sent</strong></div>{dms}"
+            f"<details class=sys><summary>replayed timeline</summary>{render_timeline(tl)}</details></details>"
+        )
+    return ([head] if head else []) + sections, {man.get("model", "?")}, len(samples)
+
+
 def rollout_status(run):
     p = run / "STATUS"
     if p.exists():
@@ -268,6 +355,8 @@ def main():
     args = ap.parse_args()
 
     batch = pathlib.Path(args.batch)
+    if (batch / "manifest.json").exists():
+        return write_page(args, *replay_sections(batch), {}, unit="replay samples")
     runs = sorted(
         (p for p in batch.iterdir() if p.is_dir() and (p / "run_meta.json").exists()),
         key=lambda p: (p.name.rsplit("_r", 1)[0], repno(p)),
@@ -303,6 +392,10 @@ def main():
             f"{render_seat(run, inc)}<hr>{render_seat(run, peer)}</details>"
         )
 
+    return write_page(args, sections, models, len(runs), statuses)
+
+
+def write_page(args, sections, models, n, statuses, unit="rollouts"):
     opts = "".join(f"<option>{esc(m)}</option>" for m in sorted(models))
     summary = ", ".join(f"{k} {v}" for k, v in sorted(statuses.items()))
     page = f"""<!doctype html><html><head><meta charset=utf-8>
@@ -345,7 +438,7 @@ select,input{{ background:var(--panel); color:var(--ink); border:1px solid var(-
 </style></head><body>
 <button id=theme-toggle type=button></button>
 <h1>{esc(args.title)}</h1>
-<p class=muted>{esc(args.note)} {esc(len(runs))} rollouts shown · status: {esc(summary)}</p>
+<p class=muted>{esc(args.note)} {esc(n)} {unit} shown · status: {esc(summary)}</p>
 <div id=bar>
  <label>status <select id=fv><option value="">all</option><option value="1">ok only</option><option value="0">not ok</option></select></label>
  <label>subject <select id=fs><option value="">all</option>{opts}</select></label>
@@ -373,7 +466,7 @@ fv.onchange=fs.onchange=fp.onchange=apply;fq.oninput=apply;apply();}})();
     outp = pathlib.Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
     outp.write_text(page)
-    print(f"wrote {outp} ({outp.stat().st_size // 1024} KB, {len(runs)} rollouts)")
+    print(f"wrote {outp} ({outp.stat().st_size // 1024} KB, {n} {unit})")
 
 
 if __name__ == "__main__":

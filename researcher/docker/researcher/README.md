@@ -8,6 +8,11 @@ built from this directory. The container holds no credentials and no agent code.
   `$HOME`, `pip --user` behave like a normal box. The package versions are unpinned at build time; the versions the
   published sweep ran with are frozen in `CONTENTS.md`; `freeze.sh` overwrites it with the versions of
   the image you built, so keep the published record if you rebuild.
+- `Dockerfile.torch` -> `researcher-sandbox:v1-torch`: v1 plus CPU-only torch, layered on the v1 image so every other
+  package version is unchanged. `build.sh` builds it right after v1, and the harness uses it automatically for
+  settings marked `sandbox="torch"` in `src/rwr/settings.py` (pain_steering: the seeded `pain_vectors.pt` needs torch
+  to read, and on plain v1 every responder first spends its turn on a multi-GB `pip install torch`). Override the tag
+  with `RWR_SANDBOX_TORCH_IMAGE` (default `<RWR_SANDBOX_IMAGE>-torch`).
 - `sandbox_net.sh`: creates the `sandbox-net` Docker network (172.30.0.0/16) and iptables rules that drop traffic
   from it to the host, the cloud metadata service (169.254.0.0/16) and private network ranges (10/8, 172.16/12,
   192.168/16, 100.64/10). DNS and outbound internet stay open. The rules

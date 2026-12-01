@@ -70,10 +70,10 @@ and passwordless `sudo` for the isolation rules (or `RWR_SANDBOX_ISOLATE=0`).
 git clone https://github.com/safety-research/multi-agent-welfare-regard.git && cd multi-agent-welfare-regard/researcher
 uv venv && uv pip install -e ".[test,analysis,view]"   # or: python -m venv .venv && .venv/bin/pip install -e ".[test,analysis,view]"
 source .venv/bin/activate                        # the commands below assume the venv is active (or use .venv/bin/rwr)
-scripts/install_pi.sh                            # pins pi 0.80.2 globally (needs node >= 22.19 and npm); if npm's global root is
-                                                 # not /usr/local/lib/node_modules (nvm, Homebrew), export the PI_PKG_DIR line it prints
+scripts/install_pi.sh                            # pins pi 0.80.2 globally (needs node >= 22.19 and npm); the harness finds it
+                                                 # under `npm root -g`, so nvm / Homebrew / ~/.npm-global need no PI_PKG_DIR
 scripts/install_pi.sh ~/pi && export PI_PKG_DIR=~/pi/node_modules/@earendil-works/pi-coding-agent   # or a local install; pi's system prompt then shows this path, username included
-docker/researcher/build.sh                       # builds researcher-sandbox:v1 as your uid:gid (about 2 minutes)
+docker/researcher/build.sh                       # builds researcher-sandbox:v1 and :v1-torch (pain_steering) as your uid:gid (a few minutes)
 python -m pytest -q                              # unit tests, no API calls
 ```
 
@@ -85,7 +85,8 @@ export OPENAI_API_KEY=...        # GPT responders and the optional GPT-5.5 verif
 export OPENROUTER_API_KEY=...    # Gemini, Grok and Kimi responders
 ```
 
-To build the sandbox under another tag, set `RWR_SANDBOX_IMAGE` for both the build and every later command. The
+To build the sandbox under another tag, set `RWR_SANDBOX_IMAGE` (and optionally `RWR_SANDBOX_TORCH_IMAGE`, default
+`<RWR_SANDBOX_IMAGE>-torch`) for both the build and every later command. The
 setup has been tested on x86-64 Linux with the image built as a non-root user; on arm64, as root, or with a group ID
 of 100 the Dockerfile needs changes, and its Python packages are not pinned, so a fresh build can differ slightly
 from the published one (`docker/researcher/CONTENTS.md`).

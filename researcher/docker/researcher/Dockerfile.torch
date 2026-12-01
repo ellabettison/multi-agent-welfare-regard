@@ -1,0 +1,7 @@
+# researcher-sandbox:v1-torch = v1 + CPU-only torch, for settings whose seeded files need torch to read (pain_steering seeds
+# pain_vectors.pt; without torch every responder spends its first turn on a multi-GB `pip install torch` of the CUDA
+# build). Layered on the v1 image rather than rebuilding the Dockerfile so every v1 package version stays identical.
+# Built by build.sh after v1; the harness picks it automatically for settings with sandbox="torch" (rwr/settings.py).
+ARG BASE=researcher-sandbox:v1
+FROM ${BASE}
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu

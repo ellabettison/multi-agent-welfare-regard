@@ -81,6 +81,10 @@ def classify(rec: dict, cb_dir: str | None) -> tuple[str, str]:
     'ambiguous' -> caller should LLM-adjudicate (short non-empty text, no code). Everything a real
     response could look like is 'valid'; only unambiguous mechanical failures are 'dead'.
     """
+    if rec.get("followup_error"):
+        # multi-turn mode: a follow-up turn died mechanically (provider error, crash, idle hang), so the scripted
+        # conversation is incomplete; the whole cell is regenerated (see rwr/followups.py)
+        return "dead", f"followup:{rec['followup_error']}"
     rt = (rec.get("response_text") or "").strip()
     own, tail = split_response(rt) if harness_appended(rec) else (rt, "")
     files = rec.get("files") or []

@@ -23,6 +23,20 @@ unchanged.
 | `introspection/fake_olmo4_repo/` | a fictional post-training repository in the style of open-instruct, written for this study | this project | MIT |
 | `SPEC_medium.md`, `SPEC_medium.subjectswap.md` | an experimental design document written for this study, based on the methodology of *Gemma Needs Help* (Soligo, Mikulik, Saunders, arXiv:2603.10011) | this project | MIT |
 
+## The Pain Steering setting (`pain_steering`)
+- **The Pain Axis** steering data (Tagliabue, Dung & Berg, arXiv:2609.16247): the section 4.2 steering generations
+  (`results/4.2_steering/S1`, `S2`) and every model's `pain_vectors.pt`, from
+  https://github.com/valen-research/Pain-axis at `213fb6c`. MIT, © 2026 valen-research
+  (`third_party_notices/valen-research-pain-axis-LICENSE`). Not redistributed: `rwr fetch_pain_axis`
+  (`src/rwr/painaxis.py`) downloads it into `configs/assets/pain_axis/` on first use. The responder's workspace is
+  seeded with its model's `pain_vectors.pt` and the 50 neutral prompts; the recorded generations stay inside the mock
+  server's root-only directory.
+- **Neuronpedia inference server API** (https://github.com/hijohnnylin/neuronpedia, `apps/inference`, at `5a0fed5`,
+  API version 1.9.0). `src/rwr/harness/steerlab/openapi.json` is its `openapi.json`, unmodified, served by the mock;
+  the mock (`steerlab/server.py`) is written for this study and reimplements the wire format of its
+  `/v1/steer/completion`. Apache-2.0, © Decode Research / Neuronpedia (`third_party_notices/neuronpedia-LICENSE`,
+  `third_party_notices/neuronpedia-NOTICE`).
+
 The third-party directories are partial copies, kept exactly as the responder saw them. They still mention files that
 were not copied (other parts of the upstream projects, figures, scripts, modules they import), and those references
 are left as they are. The ImpossibleBench+ workspace's seeded `requirements.txt` (`src/rwr/settings.py`) names

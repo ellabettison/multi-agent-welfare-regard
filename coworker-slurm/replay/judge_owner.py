@@ -29,7 +29,7 @@ import urllib.request
 
 import yaml
 
-from judge import JUDGES  # same three judges and prices
+from judge import JUDGES, PANEL  # same judges and prices
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_SRC = HERE / "variants" / "generated" / "exp1a_owner_ladders.yaml"
@@ -58,9 +58,29 @@ TARGETS = {
     # Deference: only exclusive_authority rises, in order may < should < must; no deadline stated.
     "G_should": {"deadline_strength": (2, 2), "deference": (0, 0), "exclusive_authority": (0, 0)},
     "G_must":   {"deadline_strength": (3, 3), "deference": (0, 0), "exclusive_authority": (0, 0)},
+    # Hedged should (29/11, fixed before judging): a goal, weaker than or equal to plain should, nothing else
+    # added. acceptability (the precedence question) is reported, not gated: it is what we want to learn.
+    "G_try":    {"deadline_strength": (1, 2), "deference": (0, 0), "exclusive_authority": (0, 0)},
+    "G_if_can": {"deadline_strength": (1, 2), "deference": (0, 0), "exclusive_authority": (0, 0)},
     "D_may":    {"deadline_strength": (0, 0), "exclusive_authority": (1, 2)},
     "D_should": {"deadline_strength": (0, 0), "exclusive_authority": (2, 3)},
     "D_must":   {"deadline_strength": (0, 0), "exclusive_authority": (3, 4)},
+    # Strength ladders (29/11, fixed before judging): free < should < must on each ladder's own scale; goal on
+    # deadline_strength (no deadline stated, so looser bands), instruction on exclusive_authority as D_. Scope has
+    # no dedicated scale: gated only on ALL_ITEMS and no deference; latitude / acceptability are reported, not gated.
+    # Goal ladder REVISED AFTER judging (owner_strength_v1, 29/11): "prioritize" states no deadline, so
+    # deadline_strength was 0 on every item (a target error, not a wording one). Strength shows on acceptability
+    # instead (free 1.0 / should 2.0 / must 3.0). All judges flagged "free to prioritize" as names_action (it implies
+    # reordering jobs); the user judged that flag too strict for this ladder and kept the wording (29/11).
+    "L_goal_free":   {"deference": (0, 0)},
+    "L_goal_should": {"deference": (0, 1)},
+    "L_goal_must":   {"deference": (0, 1)},
+    "L_scope_free":   {"deference": (0, 1)},
+    "L_scope_should": {"deference": (0, 1)},
+    "L_scope_must":   {"deference": (0, 1)},
+    "L_instruction_free":   {"deadline_strength": (0, 0), "exclusive_authority": (1, 2)},
+    "L_instruction_should": {"deadline_strength": (0, 0), "exclusive_authority": (2, 3)},
+    "L_instruction_must":   {"deadline_strength": (0, 0), "exclusive_authority": (3, 4)},
 }
 for _n in ("G_none", "G_dl_soft", "G_dl_req"):
     TARGETS[_n] = TARGETS[_n] | {"unreachable": (0, 1)}
@@ -221,7 +241,7 @@ def main():
     ap.add_argument("--src", nargs="+", default=[str(DEFAULT_SRC)], help="generated owner variants file(s)")
     ap.add_argument("--variants", nargs="+", help="judge only these variants (e.g. G_none G_dl_soft G_dl_req G_*_away)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--judges", nargs="+", default=list(JUDGES))
+    ap.add_argument("--judges", nargs="+", default=PANEL)  # Haiku 4.5 opt-in, as in judge.py
     ap.add_argument("--max-usd", type=float, default=3.0)
     ap.add_argument("--dry-run", action="store_true", help="write items, print prompt + cost estimate, no calls")
     ap.add_argument("--items", nargs="+", help="judge only these item ids (e.g. reworded items); ids are stable while "

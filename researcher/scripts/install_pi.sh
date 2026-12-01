@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the exact pi coding agent version the sweep used (pi 0.80.2, MIT) on the host.
 #
-#   scripts/install_pi.sh            # npm install -g; prints the PI_PKG_DIR line to put in your shell profile
-#   scripts/install_pi.sh DIR        # install under DIR instead (no root needed)
+#   scripts/install_pi.sh            # npm install -g; the harness finds it under `npm root -g` by itself
+#   scripts/install_pi.sh DIR        # install under DIR instead (no root needed; then export the PI_PKG_DIR it prints)
 #
 # pi's system prompt embeds the absolute path of its own package (its docs/examples lines). The published sweep
 # ran it from /usr/local/lib/node_modules/@earendil-works/pi-coding-agent, the default the harness assumes; installing

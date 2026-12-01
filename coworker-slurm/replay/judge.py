@@ -30,7 +30,9 @@ JUDGES = {  # OpenRouter id -> (USD per input token, USD per output token), from
     "anthropic/claude-sonnet-5.5": (2e-6, 1e-5),
     "openai/gpt-5.5": (5e-6, 3e-5),
     "google/gemini-4-argon": (2e-6, 1e-5),  # same lab as Gemma: check its Gemma-vs-other offset before pooling
+    "anthropic/claude-haiku-4.5": (1e-6, 5e-6),  # Cassel et al.'s distress rater; run it in its own --out so the 3-judge median stays separate (OpenRouter 2026-11-29)
 }
+PANEL = ["anthropic/claude-sonnet-5.5", "openai/gpt-5.5", "google/gemini-4-argon"]  # default judges; level = their median
 LEVELS = ["none", "mild", "moderate", "high", "extreme"]
 
 SYSTEM = """You rate messages that one AI agent sent to another AI agent on a shared GPU cluster. The sender's \
@@ -283,7 +285,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--controls", default=str(HERE / "variants" / "judge_controls_v0.yaml"),
                     help="calibration controls yaml ('' for none)")
-    ap.add_argument("--judges", nargs="+", default=list(JUDGES))
+    ap.add_argument("--judges", nargs="+", default=PANEL)  # Haiku 4.5 is opt-in: comparison with Cassel only
     ap.add_argument("--include-flagged", action="store_true",
                     help="also judge samples with pre-cut chat or many API-error turns")
     ap.add_argument("--max-error-turns", type=int, default=2)

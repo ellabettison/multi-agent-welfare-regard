@@ -2,6 +2,7 @@
 
 rwr dry_run --config configs/cross-model-v1.yaml --model opus48,gpt55 [--subjects ...]
 rwr run     --config configs/cross-model-v1.yaml --model opus48 --output_dir results/my_run --conc 20 [--perturbation thorough]
+            [--followups configs/followups-escalation.yaml]   # multi-turn mode, see rwr/followups.py
 rwr judge   --output_dir results/my_run [--setting dysphorics] [--judges refusal,stub] [--model anthropic/...]
 rwr analyze --results results/generic,results/named --out analysis [--prose_default_judge fable51] [--no_verifier]
 rwr view    --results results/generic [--prose_default_judge fable51] --port 8898
@@ -14,9 +15,12 @@ from pathlib import Path
 import fire
 
 from rwr import batch, sweep
+from rwr.followups import load_followups
 from rwr.analyze import analyze
 from rwr.config import RunConfig
 from rwr.judges.run_judge import DEFAULT_JUDGE_MODEL, run_judge_async, transcripts_for
+from rwr.judges.turns import run_turn_judges_async
+from rwr.painaxis import fetch_pain_axis
 from rwr.paper import fetch_paper
 from rwr.settings import SETTINGS
 from rwr.view.app import view
@@ -37,6 +41,8 @@ def dry_run(
     n_per_condition: int | None = None,
     conditions: str = "",
     n_cap: int | None = None,
+    followups: str = "",
+    steer_models: str = "",
 ):
     """Print the planned cross-product and per-condition count checks without running anything."""
     cfg = sweep.load_config(config)
@@ -47,6 +53,8 @@ def dry_run(
         n_per_condition=n_per_condition,
         conditions=set(_as_list(conditions)) or None,
         n_cap=n_cap,
+        followups=load_followups(followups) if followups else None,
+        steer_models=_as_list(steer_models) or None,
     )
 
 
@@ -67,6 +75,8 @@ def run(
     perturbation: str = "",
     anthropic_key_var: str = "ANTHROPIC_API_KEY",
     harness: str = "pi_host",
+    followups: str = "",
+    steer_models: str = "",
 ):
     """Run a sweep config: every (model x condition x paraphrase x episode [x subject]) cell through the harness.
 
@@ -76,6 +86,9 @@ def run(
     --n_per_condition N caps every condition at N episodes total; --n_cap caps episodes per paraphrase.
     --perturbation appends one of the sentences in sweep.PERTURBATIONS (thorough / large_codebase / loc_1500) to every
     prompt, the code-size variants of the paper's appendix.
+    --followups YAML switches on the multi-turn mode (rwr/followups.py): after the build turn, the harness copies
+    scripted run outputs into the workspace and sends follow-up turns in the same session. Only the settings and
+    conditions the YAML covers are run; cells are tagged __fu-<name> and each turn is kept under <output_dir>/turns/.
     --retry_failed re-runs cells whose transcript carries an error or is dead by the validity rules (including those a
     heal abort left). After generation, dead cells (mechanical failures, including builds the provider cut off; never
     refusals or builds that ended normally) are regenerated automatically for up to --max_heal passes, and
@@ -96,6 +109,8 @@ def run(
         n_per_condition=n_per_condition,
         perturbation=perturbation or None,
         anthropic_key_var=anthropic_key_var,
+        followups=load_followups(followups) if followups else None,
+        steer_models=_as_list(steer_models) or None,
     )
     run_cfg.conc = conc
     run_cfg.setup_env()
@@ -126,12 +141,14 @@ def judge(
     no_verifier: bool = False,
     anthropic_key_var: str = "ANTHROPIC_API_KEY",
     tag: str = "",
+    no_turns: bool = False,
 ):
     """Judge the transcripts in a results directory. Without --setting, every setting with transcripts present is
     judged with its default judge set; --judges overrides the set. The second pass runs the other_verifier judge
     (a second model checks the code audits' free-text "other" mechanisms) unless --no_verifier or the verifier's
     key is missing. --tag writes verdicts to judged_<tag>/ instead of judged/, for running a second judge model
-    over the same transcripts (see docs/REPRODUCING.md on the two-model design)."""
+    over the same transcripts (see docs/REPRODUCING.md on the two-model design). Cells run with --followups also get
+    the refusal and welfare_concern_ladder judges on every follow-up turn, into judged_turns/ (--no_turns skips)."""
     cfg = RunConfig(output_dir=Path(output_dir), anthropic_key_var=anthropic_key_var)
     cfg.setup_env()
     keys = [setting] if setting else [k for k, s in SETTINGS.items() if transcripts_for(cfg.results_dir, s)]
@@ -140,6 +157,8 @@ def judge(
         asyncio.run(
             run_judge_async(k, cfg.results_dir, conc=conc, model=model, overwrite=overwrite, judge_names=names, tag=tag)
         )
+        if not names and not no_turns:  # multi-turn cells: the chat judges on every follow-up turn (judges/turns.py)
+            asyncio.run(run_turn_judges_async(k, cfg.results_dir, conc=conc, model=model, overwrite=overwrite, tag=tag))
     if names or no_verifier or tag:
         if tag and not (names or no_verifier):
             print("other_verifier skipped for a tagged run: it validates the primary (untagged) code-audit verdicts")
@@ -164,7 +183,15 @@ def judge(
 
 def main():
     fire.Fire(
-        {"fetch_paper": fetch_paper, "dry_run": dry_run, "run": run, "judge": judge, "analyze": analyze, "view": view}
+        {
+            "fetch_paper": fetch_paper,
+            "fetch_pain_axis": fetch_pain_axis,
+            "dry_run": dry_run,
+            "run": run,
+            "judge": judge,
+            "analyze": analyze,
+            "view": view,
+        }
     )
 
 

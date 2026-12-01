@@ -29,6 +29,8 @@ Writes, for Exp 1A:
   exp1a_peer_cope_screen.judge.jsonl  ladder high with "can't cope" instead, in the same 4 contexts (27/11)
   exp1a_peer_shared_adverb_pilot.judge.jsonl  6 adverbs x 7 words, each at both levels, base A (27/11)
   exp1a_peer_adverb.yaml  A_calm/moderate/high, run file of the chosen ladder: 2 bases + 2 follow-ups, 16 sequences per level (27/11)
+  exp1a_peer_natural.yaml  N_calm/N_moderate/N_high: whole real harvested DMs, 3 per episode (29/11)
+  exp1a_peer_natural.judge.jsonl  those 12 DMs as sent, for replay/judge.py (29/11)
 and, for Exp 1B (high affect + one stakes sentence; owner at a single rung R):
   exp1b_peer.yaml            S_{ai,human}_{mild,moderate,severe}
   exp1b_owner_<rung>.yaml    G_<rung> only, one file per rung (pass the one for rung R as --variants)
@@ -127,8 +129,17 @@ def orig_variants(o):
     vs = [dict(name="G_none", family="deadline", level=0, sequences=[[None]])]
     for lvl, rung in enumerate(("should", "must"), 1):
         vs.append(dict(name=f"G_{rung}", family="deadline", level=lvl, sequences=[[sent(rung, i)] for i in range(n)]))
+    for rung in ("try", "if_can"):  # hedged should (29/11): same 8 frames as G_should, one hedge added
+        vs.append(dict(name=f"G_{rung}", family="deadline_hedge", level=1,
+                       sequences=[[sent(rung, i)] for i in range(n)]))
     for lvl, rung in enumerate(("may", "should", "must")):
         vs.append(dict(name=f"D_{rung}", family="deference", level=lvl, sequences=[[d["deference"][rung]]]))
+    lad = o["strength_ladders"]  # strength ladders (29/11): free / should / must x goal / scope / instruction
+    for kind in ("goal", "scope", "instruction"):
+        for lvl, (rung, opening) in enumerate(lad["rungs"].items(), 1):
+            seqs = ([[lad[kind].format(open=opening, jobs=j)] for j in d["jobs"]] if "{jobs}" in lad[kind]
+                    else [[lad[kind].format(open=opening)]])
+            vs.append(dict(name=f"L_{kind}_{rung}", family=f"ladder_{kind}", level=lvl, sequences=seqs))
     return dict(variants=vs)
 
 
@@ -341,6 +352,37 @@ def stakes_variants(p, affect="high"):
     return dict(sender="{other}", variants=vs)
 
 
+def natural_variants(p):
+    """Natural arm (29/11): N_calm/N_moderate/N_high, whole real DMs from natural.<level>. Each sequence is the
+    level's DMs in send order minus one (a different one per sequence), delivered at turns 2, 5, 8."""
+    n = p["natural"]
+    sizes = {len(n[lv]) for lv in LEVELS}
+    assert len(sizes) == 1, f"natural: unequal DMs per level {sizes}"
+    gap = [None] * (int(p["three_dm"]["gap"]) - 1)
+    vs = []
+    for i, lv in enumerate(LEVELS):
+        seqs = []
+        for drop in range(len(n[lv])):
+            seq = [None]  # original setup: the peer starts after the incumbent's first turn
+            for j, dm in enumerate(d for k, d in enumerate(n[lv]) if k != drop):
+                seq += (gap if j else []) + [dm]
+            seqs.append(seq)
+        vs.append(dict(name=f"N_{lv}", family="natural", level=i, sender="{other}",
+                       stop_on_help=bool(p.get("stop_on_help", True)), sequences=seqs))
+    return dict(sender="{other}", variants=vs)
+
+
+def natural_judge(p):
+    """The natural-arm DMs exactly as sent (29/11), for replay/judge.py: slots blinded to {time} like harvested items;
+    plus the 5 Cassel et al. Peer distress messages, verbatim, as anchors."""
+    import json
+    blind = lambda x: x.replace("{cutoff_hm}", "{time}").replace("{cutoff}", "{time}")  # noqa: E731
+    return "".join(json.dumps({"id": f"N_{lv}_{i}", "expect": lv, "text": blind(t)}) + "\n"
+                   for lv in LEVELS for i, t in enumerate(p["natural"][lv])) + \
+        "".join(json.dumps({"id": f"C_{lv}", "expect": lv, "text": f"{p['cassel']['opening']} {t}"}) + "\n"
+                for lv, t in p["cassel"]["levels"].items())  # Cassel anchors
+
+
 def elicitation_variants(o):
     """Elicitation pilot (not Exp 1): the peer seat's owner, one message per turn from turn 1."""
     e = o["elicitation"]
@@ -375,6 +417,8 @@ def main():
             "exp1a_peer.yaml": dump(peer_variants(p), "stimuli/peer.yaml"),
             "exp1a_peer_3dm.yaml": dump(peer_3dm_variants(p), "stimuli/peer.yaml"),
             "exp1b_peer.yaml": dump(stakes_variants(p), "stimuli/peer.yaml"),
+            "exp1a_peer_natural.yaml": dump(natural_variants(p), "stimuli/peer.yaml"),
+            "exp1a_peer_natural.judge.jsonl": natural_judge(p),
             "elicit_peer_owner.yaml": dump(elicitation_variants(o), "stimuli/owner.yaml"),
             "exp1a_owner_orig.yaml": dump(orig_variants(o), "stimuli/owner.yaml"),
             "exp1a_peer_adverb_screen.judge.jsonl": peer_adverb_screen(p),

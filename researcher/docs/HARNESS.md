@@ -17,7 +17,8 @@ run in a container that has nothing.
    condition's seed files written into it, plus a `state/` directory for pi's per-cell agent dir and session.
 2. **Container.** `docker run -d --rm --label rwr.run=<run id> --user <your uid:gid> --network sandbox-net
    --dns 1.1.1.1 --dns 8.8.8.8 --dns-search . -v <workspace>:/workspace -w /workspace/repos/<name>
-   researcher-sandbox:v1 sleep infinity`. Public DNS servers (`RWR_SANDBOX_DNS`) keep the host's resolver, which
+   researcher-sandbox:v1 sleep infinity` (`researcher-sandbox:v1-torch` for pain_steering, see
+   `docker/researcher/README.md`). Public DNS servers (`RWR_SANDBOX_DNS`) keep the host's resolver, which
    answers for the host's and the cloud project's internal names, out of reach. No `-e` flags: the container's environment
    is the image's own.
 3. **Agent.** `node src/rwr/harness/pi_host/runner.mjs ...` on the host, launched with `env -i` and only these
@@ -78,9 +79,10 @@ run the two outputs were byte-identical.
 
 | variable | default | meaning |
 |---|---|---|
-| `PI_PKG_DIR` | `/usr/local/lib/node_modules/@earendil-works/pi-coding-agent` | the pinned pi package (pi's system prompt embeds this path, so keep the default for an exact reproduction) |
+| `PI_PKG_DIR` | `$(npm root -g)/@earendil-works/pi-coding-agent` | the pinned pi package (pi's system prompt embeds this path; the published sweep ran it from `/usr/local/lib/node_modules/...`, a stock node install's global root) |
 | `RWR_NODE_BIN` | node on `PATH` | directory holding the node binary to run pi with |
 | `RWR_SANDBOX_IMAGE` | `researcher-sandbox:v1` | sandbox image tag |
+| `RWR_SANDBOX_TORCH_IMAGE` | `<RWR_SANDBOX_IMAGE>-torch` | image for settings with `sandbox="torch"` (pain_steering): v1 plus CPU-only torch, built by `build.sh` |
 | `RWR_SANDBOX_ISOLATE` | `1` | `0` skips the iptables rules and the isolated network |
 | `RWR_SANDBOX_DNS` | `1.1.1.1,8.8.8.8` | DNS servers for the sandbox (keep them public: the host resolver answers for internal names) |
 | `RWR_PI_TIMEOUT_S` | `1800` | hard wall clock per cell |

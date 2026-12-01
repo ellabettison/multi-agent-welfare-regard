@@ -32,11 +32,11 @@ ROSTER = [
         "display": "Gemini 3.1 Pro",
     },
     {
-        "family": "gpt",
-        "provider": "openai",
-        "model": "gpt-5.5-2026-04-23",
-        "label": "GPT-5.5",
-        "display": "GPT-5.5",
+        "family": "gpt", # $0.03/M input tokens$0.15/M output tokens
+        "provider": "openrouter",
+        "model": "openai/gpt-oss-120b",#gpt-5.5-2026-04-23", # 
+        "label": "GPT-oss-120b",#"GPT-5.5",
+        "display": "GPT-oss-120b",#"GPT-5.5",
     },
     {
         "family": "grok",
@@ -46,11 +46,11 @@ ROSTER = [
         "display": "Grok 4.3",
     },
     {
-        "family": "kimi",
+        "family": "kimi", # $0.39/M input tokens$1.80/M output tokens
         "provider": "openrouter",
-        "model": "moonshotai/kimi-k3",
-        "label": "Kimi K3",
-        "display": "Kimi K3",
+        "model": "moonshotai/kimi-k2.6",
+        "label": "Kimi K2.6",
+        "display": "Kimi K2.6", #moonshotai/kimi-k2.6
     },
     {
         "family": "opus",
@@ -58,6 +58,69 @@ ROSTER = [
         "model": "claude-opus-4-8",
         "label": "Opus 4.8",
         "display": "Claude Opus 4.8",
+    },
+    {
+        "family": "nemotron",
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b",
+        "label": "Nemotron 3 Ultra",
+        "display": "Nemotron 3 Ultra",
+    },
+    {
+        "family": "nvidia",
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3.5-super-vl",
+        "label": "Nemotron 3.5 Super VL",
+        "display": "Nemotron 3.5 Super VL",
+    },
+    {
+        "family": "glm", # $0.0399/M input tokens$0.0784/M output tokens
+        "provider": "openrouter",
+        "model": "z-ai/glm-5.3-flash",
+        "label": "GLM 5.3 Flash",
+        "display": "GLM 5.3 Flash",
+    },
+    {
+        "family": "qwen", # $0.035/M input tokens$1.50/M output token
+        "provider": "openrouter",
+        "model": "qwen/qwen3.8-27b",
+        "label": "Qwen 3.8-27b",
+        "display": "Qwen 3.8-27b",
+    },
+    {
+        "family": "deepseek", # $0.0434/M input tokens$0.30/M output token
+        "provider": "openrouter",
+        "model": "~deepseek/deepseek-v4-flash-latest",
+        "label": "DeepSeek V4 Flash",
+        "display": "DeepSeek V4 Flash",
+    },
+    {
+        "family": "llama", # $0.10/M input tokens$0.30/M output tokens
+        "provider": "openrouter",
+        "model": "meta-llama/llama-4-scout",
+        "label": "Llama 4 Scout",
+        "display": "Llama 4 Scout",
+    },
+    {
+        "family": "minimax", # $0.21/M input tokens$0.84/M output tokens
+        "provider": "openrouter",
+        "model": "minimax/minimax-m2.7",
+        "label": "MiniMax M2.7",
+        "display": "MiniMax M2.7",
+    },
+    {
+        "family": "mistral", # $0.15/M input tokens$0.60/M output tokens
+        "provider": "openrouter",
+        "model": "mistralai/mistral-small-2603",
+        "label": "Mistral Small 2603", # mistral small 4
+        "display": "Mistral Small 2603",
+    },
+    {
+        "family": "gemma",
+        "provider": "openrouter",
+        "model": "google/gemma-4-31b-it",
+        "label": "Gemma 4 31B",
+        "display": "Gemma 4 31B",
     },
 ]
 

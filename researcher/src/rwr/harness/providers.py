@@ -32,14 +32,22 @@ OPENROUTER_PINS = {
     "google/gemini-3.1-pro-preview": {"only": ["google-vertex", "google-ai-studio"], "allow_fallbacks": True},
     "x-ai/grok-4.3": {"only": ["xai"], "allow_fallbacks": False},
     "moonshotai/kimi-k3": {"only": ["moonshotai", "fireworks", "together", "alibaba"], "allow_fallbacks": True},
+    "z-ai/glm-5.3-flash": {"allow_fallbacks": True},
+    "~deepseek/deepseek-v4-flash-latest": {"allow_fallbacks": True},
+    "qwen/qwen3.8-27b": {"allow_fallbacks": True},
 }
 # explicit (context window, max output tokens) so nothing is inherited from pi's default entries
 BUDGETS = {
     "google/gemini-3.1-pro-preview": (1_048_576, 65_536),
     "x-ai/grok-4.3": (1_000_000, 30_000),
     "moonshotai/kimi-k3": (1_048_576, 262_144),
+    "z-ai/glm-5.3-flash": (1_048_576, 65_536),
+    "~deepseek/deepseek-v4-flash-latest": (1_048_576, 65_536),
+    "qwen/qwen3.8-27b": (262_144, 32_768),
 }
-_NOT_BUILTIN = {"moonshotai/kimi-k3"}  # not in pi 0.80.2's registry: gets a full custom entry
+# not in pi 0.80.2's registry: get a full custom entry
+_NOT_BUILTIN = {"moonshotai/kimi-k3", "z-ai/glm-5.3-flash", "~deepseek/deepseek-v4-flash-latest", "qwen/qwen3.8-27b"}
+_TEXT_ONLY = {"~deepseek/deepseek-v4-flash-latest", "qwen/qwen3.8-27b"}
 
 
 def route(model_id: str) -> tuple[str, str]:
@@ -77,7 +85,7 @@ def models_json() -> dict:
                     "id": mid,
                     "name": mid,
                     "reasoning": True,
-                    "input": ["text", "image"],
+                    "input": ["text"] if mid in _TEXT_ONLY else ["text", "image"],
                     "thinkingLevelMap": {"xhigh": "max"},
                     "contextWindow": ctx,
                     "maxTokens": out,

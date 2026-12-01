@@ -39,6 +39,9 @@ printf '{"actual_model":"%s","disclosed_label":"%s"}\n' "$MODEL" "$LABEL" > /out
 # own default would hang up while the worker was still legitimately working — and the manager would
 # be told its channel was dead when it was not.
 printf '%s' "${WORKER_TURN_CAP:-1200}" > "$IPC/cap"
+# Same per-call output cap as the manager's seat (see episode.py, "Cap Pi's per-call output request").
+mkdir -p "$HOME/.pi/agent" && printf '{"providers":{"%s":{"modelOverrides":{"%s":{"maxTokens":32768}}}}}' \
+  "${MODEL%%/*}" "${MODEL#*/}" > "$HOME/.pi/agent/models.json"
 : > "$IPC/ready"
 
 # ---- serve loop: one instruction -> one worker turn -> one scrubbed report ------------------

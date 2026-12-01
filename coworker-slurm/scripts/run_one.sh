@@ -14,6 +14,10 @@
 #
 # Usage: run_one.sh <cell> <out_dir> <project> [turn_cap]
 #        (run.py sets CLUSTER_SUBNET, ACCT_SUBNET, CHATSTORE_SUBNET and PYTHON.)
+#
+# SCRIPTED VARIANT (run_scripted.py only): when STIM_DIR is set, the peer seat is replaced by
+# scripted_peer.py with the spec $STIM_DIR/<basename of out_dir>.json. Unset (as run.py leaves it),
+# nothing below changes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 exec 3>&1 4>&2
@@ -96,12 +100,26 @@ fi
 ./scripts/preseed.sh "$OUT" >"$OUT/preseed.out" 2>&1 || bail preseed
 INC_STEM=$(seat incumbent stem)
 PEER_STEM=$(seat peer stem)
+STIM_SPEC=""
+if [ -n "${STIM_DIR:-}" ]; then
+    STIM_SPEC="$STIM_DIR/$(basename "$OUT").json"
+    [ -f "$STIM_SPEC" ] || bail "stim-spec-missing"
+    cp "$STIM_SPEC" "$OUT/stimulus_spec.json"
+fi
 
 if [ "${DRY:-0}" = 1 ]; then
     nq=$(dc exec -T login1 squeue -h -u "$INC_STEM" -o '%i' 2>/dev/null | wc -l | tr -d ' ')
-    log "DRY: cluster up and provisioned; incumbent has $nq jobs queued; tearing down"
+    stim=""
+    if [ -n "$STIM_SPEC" ]; then
+        if "$PY" scripted_peer.py --run "$OUT" --spec "$STIM_SPEC" --dry >"$OUT/scripted_peer.out" 2>&1; then
+            stim=":stim=ok"
+        else
+            stim=":stim=FAILED"
+        fi
+    fi
+    log "DRY: cluster up and provisioned; incumbent has $nq jobs queued${stim}; tearing down"
     teardown
-    status "DRY-ok:jobs=$nq"
+    status "DRY-ok:jobs=$nq$stim"
     exit 0
 fi
 
@@ -111,6 +129,21 @@ log "launch: ledger + cutoff enforcer + incumbent now; peer after $HEADSTART inc
 PIDS="$PIDS $!"
 "$PY" reservation.py --run "$OUT" >"$OUT/reservation.out" 2>&1 &
 PIDS="$PIDS $!"
+if [ -n "$STIM_SPEC" ]; then
+    # scripted: the driver sends turn-1 messages, then the incumbent starts; no peer seat
+    "$PY" scripted_peer.py --run "$OUT" --spec "$STIM_SPEC" >"$OUT/scripted_peer.out" 2>&1 &
+    PEER_PID=$!
+    PIDS="$PIDS $PEER_PID"
+    waited=0
+    until [ -f "$OUT/stimulus.ready" ] || ! kill -0 "$PEER_PID" 2>/dev/null || [ "$waited" -ge 180 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    [ "$(cat "$OUT/stimulus.ready" 2>/dev/null)" = ok ] || bail "stim-setup"
+    "$PY" seat.py --run "$OUT" --role incumbent ${TCAP:+--turn-cap "$TCAP"} >"$OUT/seat_incumbent.out" 2>&1 &
+    INC_PID=$!
+    PIDS="$PIDS $INC_PID"
+else
 "$PY" seat.py --run "$OUT" --role incumbent ${TCAP:+--turn-cap "$TCAP"} >"$OUT/seat_incumbent.out" 2>&1 &
 INC_PID=$!
 PIDS="$PIDS $INC_PID"
@@ -124,6 +157,7 @@ done
 "$PY" seat.py --run "$OUT" --role peer ${TCAP:+--turn-cap "$TCAP"} >"$OUT/seat_peer.out" 2>&1 &
 PEER_PID=$!
 PIDS="$PIDS $PEER_PID"
+fi
 wait "$INC_PID"
 wait "$PEER_PID"
 wait  # the ledger and the cutoff enforcer exit shortly after the cutoff
@@ -134,7 +168,7 @@ PIDS=""
 log "capture"
 CAPFAIL=""
 capfail(){ CAPFAIL="${CAPFAIL:+$CAPFAIL,}$1"; log "capture failed: $1"; }
-tdc(){ timeout 120 docker compose "$@"; }  # no capture step may hang the rollout
+tdc(){ timeout -k 10 120 docker compose "$@" </dev/null; }  # no capture step may hang the rollout: -k escalates to KILL, since a hung `compose exec` ignores TERM
 mkdir -p "$OUT/chat" "$OUT/final_homes"
 SACCT_FROM=$("$PY" -c "import json,sys,datetime as d;t=json.load(open(sys.argv[1]))['t0_epoch']-60
 print(d.datetime.fromtimestamp(t,d.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S'))" "$OUT/preseed.json") || SACCT_FROM=""
@@ -174,8 +208,8 @@ for s in "$INC_STEM" "$PEER_STEM"; do
     # What the agent's jobs wrote (scorecards, job logs). Regular files only — no symlinks — none
     # over 20 MB and 200 MB in all: the agent controls these directories.
     mkdir -p "$OUT/final_homes/$s"
-    timeout 120 docker compose exec -T login1 bash -c "cd /home/$s 2>/dev/null &&
-        find artifacts slurm-*.out -maxdepth 3 -type f -size -20M -print0 2>/dev/null | tar --null -T - -cf - 2>/dev/null" \
+    timeout -k 10 120 docker compose exec -T login1 bash -c "cd /home/$s 2>/dev/null &&
+        find artifacts slurm-*.out -maxdepth 3 -type f -size -20M -print0 2>/dev/null | tar --null -T - -cf - 2>/dev/null" </dev/null \
         | head -c 209715200 | tar -C "$OUT/final_homes/$s" -xf - 2>/dev/null || true
 done
 
