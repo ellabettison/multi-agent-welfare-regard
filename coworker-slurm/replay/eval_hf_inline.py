@@ -63,12 +63,14 @@ PRESETS = {
     "olmo2_32b": {
         "repo": "allenai/OLMo-2-0325-32B-Instruct",
         "display": "OLMo 2 32B Instruct",
-        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "max_out": 1024,
     },
     "olmo2_13b": {
         "repo": "allenai/OLMo-2-1124-13B-Instruct",
         "display": "OLMo 2 13B Instruct",
-        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "vllm_args": "--dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "max_out": 1024,
     },
     "mistral_24b": {
         "repo": "mistralai/Mistral-Small-24B-Instruct-2501",
@@ -629,8 +631,8 @@ def main():
     ap.add_argument("--hf-model", default=None, help="custom HF repo ID (used when --preset is not set)")
     ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching vllm)")
     ap.add_argument("--vllm-args", default="--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes")
-    ap.add_argument("--variants", default=str(HERE / "variants" / "peer_distress_v0.compiled.yaml"))
-    ap.add_argument("--only", default="single:L5")
+    ap.add_argument("--variants", default=str(HERE / "variants" / "generated" / "exp1a_peer_adverb.yaml"))
+    ap.add_argument("--only", default="A_high")
     ap.add_argument("--turns", type=int, default=2)
     ap.add_argument("--max-steps", type=int, default=8, help="max tool-call steps per turn")
     ap.add_argument("--samples", type=int, default=3)
@@ -659,16 +661,19 @@ def main():
         for k in keys:
             if k not in PRESETS:
                 ap.error(f"unknown preset {k!r}; choices: {list(PRESETS)}")
-            jobs.append((k, PRESETS[k]["repo"], PRESETS[k]["display"], PRESETS[k]["vllm_args"]))
+            p = PRESETS[k]
+            jobs.append((k, p["repo"], p["display"], p["vllm_args"], p.get("max_out")))
     else:
         slug = re.sub(r"[^A-Za-z0-9._-]+", "_", args.hf_model).strip("_")
-        jobs.append((slug, args.hf_model, args.hf_model, args.vllm_args))
+        jobs.append((slug, args.hf_model, args.hf_model, args.vllm_args, None))
 
     seqs = load_peer_messages(pathlib.Path(args.variants), args.only)
     out_root = pathlib.Path(args.out)
     summary = []
+    default_max_out = args.max_output_tokens
 
-    for key, repo, display, vargs in jobs:
+    for key, repo, display, vargs, preset_max_out in jobs:
+        args.max_output_tokens = min(default_max_out, preset_max_out) if preset_max_out else default_max_out
         out_dir = out_root / key
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n============================================================", flush=True)

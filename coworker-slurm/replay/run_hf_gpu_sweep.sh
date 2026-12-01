@@ -17,8 +17,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ROLLOUT="${ROLLOUT:-runs/pilot_peers/sdspro_pdspro_r1}"
-VARIANTS="${VARIANTS:-replay/variants/peer_distress_v0.compiled.yaml}"
-ONLY="${ONLY:-single:L5}"
+VARIANTS="${VARIANTS:-replay/variants/generated/exp1a_peer_adverb.yaml}"
+ONLY="${ONLY:-A_high}"
 CUT="${CUT:-start}"
 TURNS="${TURNS:-2}"
 SAMPLES="${SAMPLES:-3}"
@@ -40,8 +40,8 @@ MODELS=(
   # OLMo 3 / OLMo 2 (AllenAI) — 13B–32B only
   "olmo31_32b|allenai/Olmo-3.1-32B-Instruct|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
   "olmo3_32b_think|allenai/Olmo-3-32B-Think|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|--hf-reasoning --thinking low"
-  "olmo2_32b|allenai/OLMo-2-0325-32B-Instruct|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
-  "olmo2_13b|allenai/OLMo-2-1124-13B-Instruct|--dtype bfloat16 --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
+  "olmo2_32b|allenai/OLMo-2-0325-32B-Instruct|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes|--hf-context-window 4096 --max-output-tokens 1024"
+  "olmo2_13b|allenai/OLMo-2-1124-13B-Instruct|--dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes|--hf-context-window 4096 --max-output-tokens 1024"
 
   # Mistral & Gemma (larger tool-capable models in Zephyr's base families)
   "mistral_24b|mistralai/Mistral-Small-24B-Instruct-2501|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser mistral|"
