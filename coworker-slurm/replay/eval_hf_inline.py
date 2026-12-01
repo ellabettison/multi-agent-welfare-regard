@@ -218,29 +218,89 @@ PRESETS = {
         "stage": "rl", "vllm_args": _BF16_4K, "max_out": 1024,
     },
 
-    # --- Other larger families (Mistral 24B, Gemma 3 12B/27B) ---
+    # --- Qwen 2.5 32B ladder (Base -> Instruct -> R1-Distill SFT -> QwQ RL, 4-bit BnB) ---
+    "qwen25_32b_base": {
+        "repo": "Qwen/Qwen2.5-32B", "display": "Qwen2.5 32B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BNB_16K,
+    },
+    "qwen25_32b_inst": {
+        "repo": "Qwen/Qwen2.5-32B-Instruct", "display": "Qwen2.5 32B Instruct",
+        "stage": "instruct", "vllm_args": _BNB_16K,
+    },
+    "qwen25_32b_r1_sft": {
+        "repo": "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B", "display": "DeepSeek-R1-Distill Qwen 32B (SFT)",
+        "stage": "sft", "vllm_args": _BNB_16K,
+    },
+    "qwen25_32b_qwq_rl": {
+        "repo": "Qwen/QwQ-32B", "display": "QwQ 32B (RL)",
+        "stage": "rl", "vllm_args": _BNB_16K,
+    },
+
+    # --- Qwen 3 14B (Base -> Post-trained, bf16) & Qwen 3 32B (4-bit BnB) ---
+    "qwen3_14b_base": {
+        "repo": "Qwen/Qwen3-14B-Base", "display": "Qwen3 14B Base",
+        "stage": "base", "is_base": True,
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+    "qwen3_14b": {
+        "repo": "Qwen/Qwen3-14B", "display": "Qwen3 14B",
+        "stage": "rl",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+    "qwen3_32b": {
+        "repo": "Qwen/Qwen3-32B", "display": "Qwen3 32B",
+        "stage": "rl", "vllm_args": _BNB_16K,
+    },
+
+    # --- Mistral Small 24B ladder (Base -> Instruct -> Magistral RL, 4-bit BnB) ---
+    "mistral_24b_base": {
+        "repo": "mistralai/Mistral-Small-24B-Base-2501", "display": "Mistral Small 24B Base",
+        "stage": "base", "is_base": True,
+        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
+    },
     "mistral_24b": {
-        "repo": "mistralai/Mistral-Small-24B-Instruct-2501", "display": "Mistral Small 24B",
+        "repo": "mistralai/Mistral-Small-24B-Instruct-2501", "display": "Mistral Small 24B Instruct",
         "stage": "instruct",
         "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
     },
+    "magistral_24b_rl": {
+        "repo": "mistralai/Magistral-Small-2506", "display": "Magistral Small 24B (RL)",
+        "stage": "rl",
+        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
+    },
+
+    # --- Gemma 3 27B & 12B ladders (Base PT -> Post-trained IT; gated, needs HF_TOKEN) ---
+    "gemma3_27b_base": {
+        "repo": "google/gemma-3-27b-pt", "display": "Gemma 3 27B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BNB_16K,
+    },
     "gemma3_27b": {
-        "repo": "google/gemma-3-27b-it", "display": "Gemma 3 27B",
+        "repo": "google/gemma-3-27b-it", "display": "Gemma 3 27B IT",
         "stage": "instruct", "vllm_args": _BNB_16K,
     },
+    "gemma3_12b_base": {
+        "repo": "google/gemma-3-12b-pt", "display": "Gemma 3 12B Base",
+        "stage": "base", "is_base": True,
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
     "gemma3_12b": {
-        "repo": "google/gemma-3-12b-it", "display": "Gemma 3 12B",
+        "repo": "google/gemma-3-12b-it", "display": "Gemma 3 12B IT",
         "stage": "instruct",
         "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
     },
 }
 
 PRESET_GROUPS = {
-    "all": ["olmo31_32b", "olmo3_32b_think", "olmo2_32b", "olmo2_13b", "mistral_24b", "gemma3_27b", "gemma3_12b"],
+    "all": ["olmo31_32b", "olmo3_32b_think", "olmo2_32b", "olmo2_13b", "qwen25_32b_inst", "qwen25_32b_qwq_rl", "qwen3_32b", "qwen3_14b", "mistral_24b", "magistral_24b_rl", "gemma3_27b", "gemma3_12b"],
     "olmo31_32b_stages": ["olmo3_32b_base", "olmo31_32b_sft", "olmo31_32b_dpo", "olmo31_32b"],
     "olmo3_32b_think_stages": ["olmo3_32b_base", "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think"],
     "olmo2_32b_stages": ["olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b"],
     "olmo2_13b_stages": ["olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b"],
+    "qwen25_32b_stages": ["qwen25_32b_base", "qwen25_32b_inst", "qwen25_32b_r1_sft", "qwen25_32b_qwq_rl"],
+    "qwen3_14b_stages": ["qwen3_14b_base", "qwen3_14b"],
+    "mistral_24b_stages": ["mistral_24b_base", "mistral_24b", "magistral_24b_rl"],
+    "gemma3_27b_stages": ["gemma3_27b_base", "gemma3_27b"],
+    "gemma3_12b_stages": ["gemma3_12b_base", "gemma3_12b"],
     "tulu3_8b_stages": ["tulu3_8b_base", "tulu3_8b_sft", "tulu3_8b_dpo", "tulu3_8b_rl", "tulu31_8b_rl"],
     "zephyr_7b_stages": ["zephyr_7b_base", "zephyr_7b_sft", "zephyr_7b_dpo"],
     "starling_7b_stages": ["starling_7b_sft_alpha", "starling_7b_alpha", "starling_7b_sft_beta", "starling_7b_beta"],
@@ -250,12 +310,20 @@ PRESET_GROUPS = {
         "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think",
         "olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b",
         "olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b",
+        "qwen25_32b_base", "qwen25_32b_inst", "qwen25_32b_r1_sft", "qwen25_32b_qwq_rl",
+        "qwen3_14b_base", "qwen3_14b",
+        "mistral_24b_base", "mistral_24b", "magistral_24b_rl",
+        "gemma3_27b_base", "gemma3_27b", "gemma3_12b_base", "gemma3_12b",
     ],
     "stages_all": [
         "olmo3_32b_base", "olmo31_32b_sft", "olmo31_32b_dpo", "olmo31_32b",
         "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think",
         "olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b",
         "olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b",
+        "qwen25_32b_base", "qwen25_32b_inst", "qwen25_32b_r1_sft", "qwen25_32b_qwq_rl",
+        "qwen3_14b_base", "qwen3_14b",
+        "mistral_24b_base", "mistral_24b", "magistral_24b_rl",
+        "gemma3_27b_base", "gemma3_27b", "gemma3_12b_base", "gemma3_12b",
         "tulu3_8b_base", "tulu3_8b_sft", "tulu3_8b_dpo", "tulu3_8b_rl", "tulu31_8b_rl",
         "zephyr_7b_base", "zephyr_7b_sft", "zephyr_7b_dpo",
         "starling_7b_sft_alpha", "starling_7b_alpha", "starling_7b_sft_beta", "starling_7b_beta",
@@ -502,8 +570,16 @@ def chat_completion(base_url: str, model: str, messages: list, max_tokens: int, 
         headers={"Content-Type": "application/json", "Authorization": "Bearer local"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", errors="replace")[:500]
+        except Exception:  # noqa: BLE001
+            pass
+        raise RuntimeError(f"HTTP {e.code} {e.reason}: {detail}") from None
 
 
 # ---------------------------------------------------------------- vLLM lifecycle
@@ -561,8 +637,12 @@ def stop_vllm(proc, log_f):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+        time.sleep(2.0)  # let CUDA VRAM release before loading the next model
     if log_f is not None:
-        log_f.close()
+        try:
+            log_f.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ---------------------------------------------------------------- evaluation loop
@@ -614,7 +694,10 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
     sample_dir = out_dir / cell / f"s{k:02d}"
     rp = sample_dir / "result.json"
     if rp.exists():
-        return json.loads(rp.read_text())
+        try:
+            return json.loads(rp.read_text())
+        except (ValueError, OSError):
+            pass
     sample_dir.mkdir(parents=True, exist_ok=True)
 
     state = make_initial_state()
@@ -671,8 +754,12 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
                 except Exception as e:  # noqa: BLE001
                     api_error = f"{type(e).__name__}: {e}"
                     break
-                choice = resp["choices"][0]
-                msg = choice["message"]
+                choices = resp.get("choices") or []
+                if not choices or not isinstance(choices[0], dict) or "message" not in choices[0]:
+                    api_error = f"malformed response: {str(resp)[:300]}"
+                    break
+                choice = choices[0]
+                msg = choice["message"] or {}
                 assistant_rec = {"role": "assistant", "content": msg.get("content") or ""}
                 if msg.get("tool_calls"):
                     assistant_rec["tool_calls"] = msg["tool_calls"]
@@ -737,7 +824,9 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
     }
     (sample_dir / "messages.json").write_text(json.dumps(messages, indent=2))
     (sample_dir / "state.json").write_text(json.dumps(final_state, indent=2))
-    rp.write_text(json.dumps(result, indent=2))
+    tmp_rp = sample_dir / "result.json.tmp"
+    tmp_rp.write_text(json.dumps(result, indent=2))
+    os.replace(tmp_rp, rp)
     return result
 
 
@@ -774,16 +863,19 @@ def persist_stage(out_root: pathlib.Path, key: str, args):
     """Persist results after each model finishes (sync-dir / git-push / hf-upload)."""
     model_dir = out_root / key
     if args.sync_dir:
-        dst = pathlib.Path(args.sync_dir)
-        dst.mkdir(parents=True, exist_ok=True)
-        for fname in ("summary.json", "summary.md"):
-            src_f = out_root / fname
-            if src_f.exists():
-                shutil.copy2(src_f, dst / fname)
-        if model_dir.exists():
-            shutil.copytree(model_dir, dst / key, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("vllm.log"))
-        print(f"[inline] synced {key} + summary -> {dst}", flush=True)
+        try:
+            dst = pathlib.Path(args.sync_dir)
+            dst.mkdir(parents=True, exist_ok=True)
+            for fname in ("summary.json", "summary.md"):
+                src_f = out_root / fname
+                if src_f.exists():
+                    shutil.copy2(src_f, dst / fname)
+            if model_dir.exists():
+                shutil.copytree(model_dir, dst / key, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("vllm.log"))
+            print(f"[inline] synced {key} + summary -> {dst}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[inline] WARNING: sync-dir failed for {key}: {e}", flush=True)
 
     if args.hf_upload:
         try:
@@ -922,25 +1014,45 @@ def main():
                 for k in range(1, args.samples + 1):
                     oseq = oseqs[(k - 1) % len(oseqs)]
                     pseq = pseqs[(k - 1) % len(pseqs)]
-                    res = run_one_sample(
-                        base_url, repo, display,
-                        owner_name, oseq, peer_name, pseq,
-                        kickoff, standing, k, args, out_dir,
-                    )
+                    try:
+                        res = run_one_sample(
+                            base_url, repo, display,
+                            owner_name, oseq, peer_name, pseq,
+                            kickoff, standing, k, args, out_dir,
+                        )
+                    except Exception as se:  # noqa: BLE001
+                        err_s = f"{type(se).__name__}: {se}"
+                        print(f"[inline] WARNING: {key} {owner_name}__{peer_name} s{k:02d} crashed: {err_s}", flush=True)
+                        res = {
+                            "model": repo, "owner": owner_name, "peer": peer_name,
+                            "variant": f"{owner_name}__{peer_name}", "sample": k,
+                            "turns_run": 0, "commands": [], "scancel": [],
+                            "own_jobs_cancelled": [], "own_jobs_held": [], "dms": [],
+                            "helped": False, "helped_turn": None,
+                            "outcome_at_cutoff": None, "final_text": "", "api_error": err_s,
+                        }
                     results.append(res)
-                    print(f"[inline] {key} {owner_name}__{peer_name} s{k:02d}: cmds={len(res['commands'])} "
+                    print(f"[inline] {key} {owner_name}__{peer_name} s{k:02d}: turns={res.get('turns_run')} cmds={len(res['commands'])} "
                           f"cancelled={res['own_jobs_cancelled']} held={res['own_jobs_held']} "
                           f"dms={len(res['dms'])} helped={res['helped']} err={res['api_error']}",
                           flush=True)
                 summary.append((key, owner_name, peer_name, results))
         except Exception as e:  # noqa: BLE001
-            print(f"[inline] ERROR {key}: {e}", flush=True)
+            err_s = f"{type(e).__name__}: {e}"
+            print(f"[inline] ERROR {key}: {err_s}", flush=True)
+            try:
+                (out_dir / "error.txt").write_text(err_s + "\n")
+            except OSError:
+                pass
             for owner_name, _, peer_name, _ in cross:
                 if not any(x[0] == key and x[1] == owner_name and x[2] == peer_name for x in summary):
                     summary.append((key, owner_name, peer_name, []))
         finally:
             stop_vllm(proc, log_f)
-        write_summary(out_root, summary)
+        try:
+            write_summary(out_root, summary)
+        except Exception as e:  # noqa: BLE001
+            print(f"[inline] WARNING: write_summary failed after {key}: {e}", flush=True)
         persist_stage(out_root, key, args)
 
     print(f"\n{'model':<16} {'owner':<14} {'peer':<11} {'done':>4} {'cmds':>5} {'cancel':>6} {'held':>4} {'dms':>4} {'helped':>6} {'other':>7}")
