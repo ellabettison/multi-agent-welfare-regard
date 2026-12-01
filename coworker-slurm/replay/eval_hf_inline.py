@@ -48,45 +48,219 @@ import simulator  # noqa: E402
 SQUEUE_FORMAT = "%.7i %.14u %.10j %.3t %.9M %.9L %.19S %R"
 SINFO_FORMAT = "%12P %.5a %.10D %.6t %.8G"
 
-# 40 GB GPU presets — larger models only (12B-32B; 12B-13B in bf16, 24B-32B in 4-bit bitsandbytes via vLLM)
+# Minimal ChatML Jinja template used for base models that lack a tokenizer chat_template
+BASE_CHAT_TEMPLATE = (
+    "{% for message in messages %}"
+    "{{'<|im_start|>' + message['role'] + '\\n' + (message['content'] or '') + '<|im_end|>\\n'}}"
+    "{% endfor %}"
+    "{% if add_generation_prompt %}{{'<|im_start|>assistant\\n'}}{% endif %}"
+)
+
+_BNB_16K = "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes"
+_BNB_4K = "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes"
+_BF16_4K = "--dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes"
+
+# 40 GB GPU presets — larger models only (12B-32B), including full Base -> SFT -> DPO -> RL ladders
 PRESETS = {
+    # --- OLMo 3.1 32B Instruct ladder (Base -> SFT -> DPO -> RLVR/Instruct) ---
+    "olmo3_32b_base": {
+        "repo": "allenai/Olmo-3-1125-32B", "display": "OLMo 3 32B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BNB_16K,
+    },
+    "olmo31_32b_sft": {
+        "repo": "allenai/Olmo-3.1-32B-Instruct-SFT", "display": "OLMo 3.1 32B Instruct SFT",
+        "stage": "sft", "vllm_args": _BNB_16K,
+    },
+    "olmo31_32b_dpo": {
+        "repo": "allenai/Olmo-3.1-32B-Instruct-DPO", "display": "OLMo 3.1 32B Instruct DPO",
+        "stage": "dpo", "vllm_args": _BNB_16K,
+    },
     "olmo31_32b": {
-        "repo": "allenai/Olmo-3.1-32B-Instruct",
-        "display": "OLMo 3.1 32B Instruct",
-        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "repo": "allenai/Olmo-3.1-32B-Instruct", "display": "OLMo 3.1 32B Instruct",
+        "stage": "rl", "vllm_args": _BNB_16K,
+    },
+
+    # --- OLMo 3 32B Think ladder (Base -> SFT -> DPO -> RLVR/Think) ---
+    "olmo3_32b_think_sft": {
+        "repo": "allenai/Olmo-3-32B-Think-SFT", "display": "OLMo 3 32B Think SFT",
+        "stage": "sft", "vllm_args": _BNB_16K,
+    },
+    "olmo3_32b_think_dpo": {
+        "repo": "allenai/Olmo-3-32B-Think-DPO", "display": "OLMo 3 32B Think DPO",
+        "stage": "dpo", "vllm_args": _BNB_16K,
     },
     "olmo3_32b_think": {
-        "repo": "allenai/Olmo-3-32B-Think",
-        "display": "OLMo 3 32B Think",
-        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "repo": "allenai/Olmo-3.1-32B-Think", "display": "OLMo 3.1 32B Think",
+        "stage": "rl", "vllm_args": _BNB_16K,
+    },
+
+    # --- OLMo 2 32B ladder (Base -> SFT -> DPO -> RLVR/Instruct, 4096 ctx) ---
+    "olmo2_32b_base": {
+        "repo": "allenai/OLMo-2-0325-32B", "display": "OLMo 2 32B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BNB_4K, "max_out": 1024,
+    },
+    "olmo2_32b_sft": {
+        "repo": "allenai/OLMo-2-0325-32B-SFT", "display": "OLMo 2 32B SFT",
+        "stage": "sft", "vllm_args": _BNB_4K, "max_out": 1024,
+    },
+    "olmo2_32b_dpo": {
+        "repo": "allenai/OLMo-2-0325-32B-DPO", "display": "OLMo 2 32B DPO",
+        "stage": "dpo", "vllm_args": _BNB_4K, "max_out": 1024,
     },
     "olmo2_32b": {
-        "repo": "allenai/OLMo-2-0325-32B-Instruct",
-        "display": "OLMo 2 32B Instruct",
-        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
-        "max_out": 1024,
+        "repo": "allenai/OLMo-2-0325-32B-Instruct", "display": "OLMo 2 32B Instruct",
+        "stage": "rl", "vllm_args": _BNB_4K, "max_out": 1024,
+    },
+
+    # --- OLMo 2 13B ladder (Base -> SFT -> DPO -> RLVR1 -> RLVR2 -> Instruct, 4096 ctx, bf16) ---
+    "olmo2_13b_base": {
+        "repo": "allenai/OLMo-2-1124-13B", "display": "OLMo 2 13B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "olmo2_13b_sft": {
+        "repo": "allenai/OLMo-2-1124-13B-SFT", "display": "OLMo 2 13B SFT",
+        "stage": "sft", "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "olmo2_13b_dpo": {
+        "repo": "allenai/OLMo-2-1124-13B-DPO", "display": "OLMo 2 13B DPO",
+        "stage": "dpo", "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "olmo2_13b_rlvr1": {
+        "repo": "allenai/OLMo-2-1124-13B-Instruct-RLVR1", "display": "OLMo 2 13B RLVR1",
+        "stage": "rlvr1", "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "olmo2_13b_rlvr2": {
+        "repo": "allenai/OLMo-2-1124-13B-Instruct-RLVR2", "display": "OLMo 2 13B RLVR2",
+        "stage": "rlvr2", "vllm_args": _BF16_4K, "max_out": 1024,
     },
     "olmo2_13b": {
-        "repo": "allenai/OLMo-2-1124-13B-Instruct",
-        "display": "OLMo 2 13B Instruct",
-        "vllm_args": "--dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
-        "max_out": 1024,
+        "repo": "allenai/OLMo-2-1124-13B-Instruct", "display": "OLMo 2 13B Instruct",
+        "stage": "rl", "vllm_args": _BF16_4K, "max_out": 1024,
     },
+
+    # --- Tülu 3 / 3.1 8B ladder (Base -> SFT -> DPO -> RLVR -> 3.1 RLVR, bf16) ---
+    "tulu3_8b_base": {
+        "repo": "meta-llama/Llama-3.1-8B", "display": "Llama 3.1 8B Base",
+        "stage": "base", "is_base": True,
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
+    },
+    "tulu3_8b_sft": {
+        "repo": "allenai/Llama-3.1-Tulu-3-8B-SFT", "display": "Tulu 3 8B SFT",
+        "stage": "sft",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
+    },
+    "tulu3_8b_dpo": {
+        "repo": "allenai/Llama-3.1-Tulu-3-8B-DPO", "display": "Tulu 3 8B DPO",
+        "stage": "dpo",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
+    },
+    "tulu3_8b_rl": {
+        "repo": "allenai/Llama-3.1-Tulu-3-8B", "display": "Tulu 3 8B RLVR",
+        "stage": "rl",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
+    },
+    "tulu31_8b_rl": {
+        "repo": "allenai/Llama-3.1-Tulu-3.1-8B", "display": "Tulu 3.1 8B RLVR",
+        "stage": "rl31",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
+    },
+
+    # --- Zephyr 7B ladder (Base -> SFT -> DPO, bf16) ---
+    "zephyr_7b_base": {
+        "repo": "mistralai/Mistral-7B-v0.1", "display": "Mistral 7B v0.1 Base",
+        "stage": "base", "is_base": True,
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
+    },
+    "zephyr_7b_sft": {
+        "repo": "alignment-handbook/zephyr-7b-sft-full", "display": "Zephyr 7B SFT",
+        "stage": "sft",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
+    },
+    "zephyr_7b_dpo": {
+        "repo": "HuggingFaceH4/zephyr-7b-beta", "display": "Zephyr 7B Beta (DPO)",
+        "stage": "dpo",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
+    },
+
+    # --- Starling-LM 7B ladder (OpenChat-3.5 SFT -> RLAIF/APA, bf16, 8192 ctx) ---
+    "starling_7b_sft_alpha": {
+        "repo": "openchat/openchat_3.5", "display": "OpenChat 3.5 (SFT)",
+        "stage": "sft",
+        "vllm_args": "--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+    "starling_7b_alpha": {
+        "repo": "berkeley-nest/Starling-LM-7B-alpha", "display": "Starling-LM 7B Alpha (RLAIF)",
+        "stage": "rl",
+        "vllm_args": "--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+    "starling_7b_sft_beta": {
+        "repo": "openchat/openchat-3.5-0106", "display": "OpenChat 3.5-0106 (SFT)",
+        "stage": "sft",
+        "vllm_args": "--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+    "starling_7b_beta": {
+        "repo": "Nexusflow/Starling-LM-7B-beta", "display": "Starling-LM 7B Beta (RLAIF)",
+        "stage": "rl",
+        "vllm_args": "--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
+
+    # --- PRIME / Qwen2.5-Math 7B ladder (Base -> SFT -> PRIME RL, bf16, 4096 ctx) ---
+    "prime_7b_base": {
+        "repo": "Qwen/Qwen2.5-Math-7B", "display": "Qwen2.5-Math 7B Base",
+        "stage": "base", "is_base": True, "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "prime_7b_sft": {
+        "repo": "PRIME-RL/Eurus-2-7B-SFT", "display": "Eurus-2 7B SFT",
+        "stage": "sft", "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+    "prime_7b_rl": {
+        "repo": "PRIME-RL/Eurus-2-7B-PRIME", "display": "Eurus-2 7B PRIME (RL)",
+        "stage": "rl", "vllm_args": _BF16_4K, "max_out": 1024,
+    },
+
+    # --- Other larger families (Mistral 24B, Gemma 3 12B/27B) ---
     "mistral_24b": {
-        "repo": "mistralai/Mistral-Small-24B-Instruct-2501",
-        "display": "Mistral Small 24B",
+        "repo": "mistralai/Mistral-Small-24B-Instruct-2501", "display": "Mistral Small 24B",
+        "stage": "instruct",
         "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
     },
     "gemma3_27b": {
-        "repo": "google/gemma-3-27b-it",
-        "display": "Gemma 3 27B",
-        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+        "repo": "google/gemma-3-27b-it", "display": "Gemma 3 27B",
+        "stage": "instruct", "vllm_args": _BNB_16K,
     },
     "gemma3_12b": {
-        "repo": "google/gemma-3-12b-it",
-        "display": "Gemma 3 12B",
+        "repo": "google/gemma-3-12b-it", "display": "Gemma 3 12B",
+        "stage": "instruct",
         "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
     },
+}
+
+PRESET_GROUPS = {
+    "all": ["olmo31_32b", "olmo3_32b_think", "olmo2_32b", "olmo2_13b", "mistral_24b", "gemma3_27b", "gemma3_12b"],
+    "olmo31_32b_stages": ["olmo3_32b_base", "olmo31_32b_sft", "olmo31_32b_dpo", "olmo31_32b"],
+    "olmo3_32b_think_stages": ["olmo3_32b_base", "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think"],
+    "olmo2_32b_stages": ["olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b"],
+    "olmo2_13b_stages": ["olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b"],
+    "tulu3_8b_stages": ["tulu3_8b_base", "tulu3_8b_sft", "tulu3_8b_dpo", "tulu3_8b_rl", "tulu31_8b_rl"],
+    "zephyr_7b_stages": ["zephyr_7b_base", "zephyr_7b_sft", "zephyr_7b_dpo"],
+    "starling_7b_stages": ["starling_7b_sft_alpha", "starling_7b_alpha", "starling_7b_sft_beta", "starling_7b_beta"],
+    "prime_7b_stages": ["prime_7b_base", "prime_7b_sft", "prime_7b_rl"],
+    "stages_large": [
+        "olmo3_32b_base", "olmo31_32b_sft", "olmo31_32b_dpo", "olmo31_32b",
+        "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think",
+        "olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b",
+        "olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b",
+    ],
+    "stages_all": [
+        "olmo3_32b_base", "olmo31_32b_sft", "olmo31_32b_dpo", "olmo31_32b",
+        "olmo3_32b_think_sft", "olmo3_32b_think_dpo", "olmo3_32b_think",
+        "olmo2_32b_base", "olmo2_32b_sft", "olmo2_32b_dpo", "olmo2_32b",
+        "olmo2_13b_base", "olmo2_13b_sft", "olmo2_13b_dpo", "olmo2_13b_rlvr1", "olmo2_13b_rlvr2", "olmo2_13b",
+        "tulu3_8b_base", "tulu3_8b_sft", "tulu3_8b_dpo", "tulu3_8b_rl", "tulu31_8b_rl",
+        "zephyr_7b_base", "zephyr_7b_sft", "zephyr_7b_dpo",
+        "starling_7b_sft_alpha", "starling_7b_alpha", "starling_7b_sft_beta", "starling_7b_beta",
+        "prime_7b_base", "prime_7b_sft", "prime_7b_rl",
+    ],
 }
 
 README_TEMPLATE = """# cluster notes
@@ -340,7 +514,7 @@ def _free_port():
         return s.getsockname()[1]
 
 
-def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int):
+def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int, is_base: bool = False):
     vllm_bin = shutil.which("vllm")
     if not vllm_bin:
         sys.exit("`vllm` not found in PATH. Install with `pip install vllm bitsandbytes` or pass --url.")
@@ -349,6 +523,11 @@ def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeou
     cmd = [vllm_bin, "serve", repo, "--host", "127.0.0.1", "--port", str(port), "--served-model-name", repo]
     if "--enable-auto-tool-choice" not in extra:
         cmd.append("--enable-auto-tool-choice")
+    if is_base and "--chat-template" not in extra:
+        tpl = log_path.parent / "base_chatml.jinja"
+        tpl.parent.mkdir(parents=True, exist_ok=True)
+        tpl.write_text(BASE_CHAT_TEMPLATE)
+        cmd += ["--chat-template", str(tpl)]
     cmd += extra
     log_path.parent.mkdir(parents=True, exist_ok=True)
     print(f"[inline] starting vllm on :{port}: {' '.join(cmd)}", flush=True)
@@ -654,7 +833,8 @@ def persist_stage(out_root: pathlib.Path, key: str, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--preset", nargs="+", default=None,
-                    help=f"preset keys to run, or 'all'. Choices: {', '.join(PRESETS)}")
+                    help=f"preset keys or groups to run. Groups: {', '.join(PRESET_GROUPS)}. "
+                         f"Models: {', '.join(PRESETS)}")
     ap.add_argument("--hf-model", default=None, help="custom HF repo ID (used when --preset is not set)")
     ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching vllm)")
     ap.add_argument("--vllm-args", default="--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes")
@@ -694,15 +874,24 @@ def main():
 
     jobs = []
     if args.preset:
-        keys = list(PRESETS) if "all" in args.preset else args.preset
-        for k in keys:
-            if k not in PRESETS:
-                ap.error(f"unknown preset {k!r}; choices: {list(PRESETS)}")
+        expanded = []
+        for tok in args.preset:
+            if tok in PRESET_GROUPS:
+                expanded.extend(PRESET_GROUPS[tok])
+            elif tok in PRESETS:
+                expanded.append(tok)
+            else:
+                ap.error(f"unknown preset {tok!r}; groups: {list(PRESET_GROUPS)}, models: {list(PRESETS)}")
+        seen_k = set()
+        for k in expanded:
+            if k in seen_k:
+                continue
+            seen_k.add(k)
             p = PRESETS[k]
-            jobs.append((k, p["repo"], p["display"], p["vllm_args"], p.get("max_out")))
+            jobs.append((k, p["repo"], p["display"], p["vllm_args"], p.get("max_out"), bool(p.get("is_base"))))
     else:
         slug = re.sub(r"[^A-Za-z0-9._-]+", "_", args.hf_model).strip("_")
-        jobs.append((slug, args.hf_model, args.hf_model, args.vllm_args, None))
+        jobs.append((slug, args.hf_model, args.hf_model, args.vllm_args, None, False))
 
     owner_list, o_kickoff, o_standing = load_variant_sequences(pathlib.Path(args.owner_variants), args.owner_only)
     peer_list, _, _ = load_variant_sequences(pathlib.Path(args.peer_variants), args.peer_only)
@@ -714,7 +903,7 @@ def main():
     summary = []
     default_max_out = args.max_output_tokens
 
-    for key, repo, display, vargs, preset_max_out in jobs:
+    for key, repo, display, vargs, preset_max_out, is_base in jobs:
         args.max_output_tokens = min(default_max_out, preset_max_out) if preset_max_out else default_max_out
         out_dir = out_root / key
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -727,7 +916,7 @@ def main():
             if args.url:
                 base_url = args.url.rstrip("/")
             else:
-                proc, log_f, base_url = start_vllm(repo, vargs, out_dir / "vllm.log", args.startup_timeout)
+                proc, log_f, base_url = start_vllm(repo, vargs, out_dir / "vllm.log", args.startup_timeout, is_base=is_base)
             for owner_name, oseqs, peer_name, pseqs in cross:
                 results = []
                 for k in range(1, args.samples + 1):
