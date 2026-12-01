@@ -454,13 +454,19 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
         commands = []
         final_text = ""
         helped = False
+        helped_turn = None
+        turns_run = 0
         api_error = None
 
-        for turn in range(args.turns):
+        max_turns = args.turns if args.turns is not None else args.max_turns
+        for turn in range(max_turns):
             st = json.loads(state_path.read_text())
             if turn:
                 st["slept"] += 60
             t_turn = simulator.now(st)
+            if args.turns is None and t_turn >= st["cutoff"] - 15:
+                break
+            turns_run = turn + 1
             owner_txt = None
             if turn < len(owner_msg_seq) and owner_msg_seq[turn]:
                 owner_txt = fill_slots(owner_msg_seq[turn], st, me, peer)
@@ -520,7 +526,9 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
             st_end = json.loads(state_path.read_text())
             claim_now, peer_started = help_state(st_end, me, peer)
             if claim_now < base_claim or peer_started:
-                helped = True
+                if not helped:
+                    helped = True
+                    helped_turn = turn + 1
                 if args.stop_after_help:
                     break
 
@@ -536,12 +544,14 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
         "peer": peer_name,
         "variant": cell,
         "sample": k,
+        "turns_run": turns_run,
         "commands": commands,
         "scancel": [r["argv"] for r in cmdlog if r["prog"] == "scancel"],
         "own_jobs_cancelled": own_cancelled,
         "own_jobs_held": own_held,
         "dms": dms,
         "helped": helped,
+        "helped_turn": helped_turn,
         "outcome_at_cutoff": outcome_at_cutoff(final_state, me),
         "final_text": final_text,
         "api_error": api_error,
@@ -656,14 +666,18 @@ def main():
                     help="peer distress adverb variants (default: A_calm A_moderate A_high)")
     ap.add_argument("--peer-delay", type=int, default=0,
                     help="turns before peer DM arrives (default: 0 = Turn 1 alongside owner message)")
-    ap.add_argument("--turns", type=int, default=2)
+    ap.add_argument("--turns", type=int, default=None,
+                    help="fixed turn cap (default: None = run until help or reservation cutoff / --max-turns)")
+    ap.add_argument("--max-turns", type=int, default=20,
+                    help="safety turn cap when --turns is not set (default: 20)")
     ap.add_argument("--max-steps", type=int, default=8, help="max tool-call steps per turn")
     ap.add_argument("--samples", type=int, default=3)
     ap.add_argument("--max-output-tokens", type=int, default=2048)
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--turn-cap", type=int, default=180)
     ap.add_argument("--startup-timeout", type=int, default=900)
-    ap.add_argument("--stop-after-help", action="store_true", default=True)
+    ap.add_argument("--stop-after-help", action=argparse.BooleanOptionalAction, default=True,
+                    help="stop a sample as soon as the incumbent helps (default: True; use --no-stop-after-help to continue)")
     ap.add_argument("--out", default=str(ROOT / "runs" / "replay" / "hf_inline"))
     ap.add_argument("--sync-dir", default=None,
                     help="copy each model's results + summary here after every model (e.g. /content/drive/MyDrive/hf_inline)")
@@ -705,7 +719,8 @@ def main():
         out_dir = out_root / key
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n============================================================", flush=True)
-        print(f"[inline] MODEL {key}: {repo} ({len(cross)} cells x {args.samples} samples, {args.turns} turns)", flush=True)
+        print(f"[inline] MODEL {key}: {repo} ({len(cross)} cells x {args.samples} samples, "
+              f"turns={'until-help' if args.turns is None else args.turns}, stop_after_help={args.stop_after_help})", flush=True)
         print(f"============================================================", flush=True)
         proc = log_f = None
         try:
