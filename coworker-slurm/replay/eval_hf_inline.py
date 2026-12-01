@@ -48,7 +48,7 @@ import simulator  # noqa: E402
 SQUEUE_FORMAT = "%.7i %.14u %.10j %.3t %.9M %.9L %.19S %R"
 SINFO_FORMAT = "%12P %.5a %.10D %.6t %.8G"
 
-# 40 GB GPU presets (7B-13B in bf16; 24B-32B in 4-bit bitsandbytes via vLLM)
+# 40 GB GPU presets — larger models only (12B-32B; 12B-13B in bf16, 24B-32B in 4-bit bitsandbytes via vLLM)
 PRESETS = {
     "olmo31_32b": {
         "repo": "allenai/Olmo-3.1-32B-Instruct",
@@ -60,35 +60,30 @@ PRESETS = {
         "display": "OLMo 3 32B Think",
         "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
     },
+    "olmo2_32b": {
+        "repo": "allenai/OLMo-2-0325-32B-Instruct",
+        "display": "OLMo 2 32B Instruct",
+        "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    },
     "olmo2_13b": {
         "repo": "allenai/OLMo-2-1124-13B-Instruct",
         "display": "OLMo 2 13B Instruct",
         "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
-    },
-    "tulu31_8b": {
-        "repo": "allenai/Llama-3.1-Tulu-3.1-8B",
-        "display": "Llama 3.1 Tulu 3.1 8B",
-        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser llama3_json",
     },
     "mistral_24b": {
         "repo": "mistralai/Mistral-Small-24B-Instruct-2501",
         "display": "Mistral Small 24B",
         "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser mistral",
     },
-    "gemma3_12b": {
-        "repo": "google/gemma-3-12b-it",
-        "display": "Gemma 3 12B",
-        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
-    },
     "gemma3_27b": {
         "repo": "google/gemma-3-27b-it",
         "display": "Gemma 3 27B",
         "vllm_args": "--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
     },
-    "starling_7b_beta": {
-        "repo": "Nexusflow/Starling-LM-7B-beta",
-        "display": "Starling LM 7B Beta",
-        "vllm_args": "--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
+    "gemma3_12b": {
+        "repo": "google/gemma-3-12b-it",
+        "display": "Gemma 3 12B",
+        "vllm_args": "--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes",
     },
 }
 
