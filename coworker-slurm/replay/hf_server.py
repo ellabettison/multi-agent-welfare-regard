@@ -208,7 +208,28 @@ class HFEngine:
             print(f"[hf_server] loading model {model_id} (dtype={torch_dtype}, device_map={device_map})...", flush=True)
         self.model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
         self.model.eval()
-        print(f"[hf_server] model ready on {getattr(self.model, 'device', device_map)}", flush=True)
+        # Precompute integer EOS token IDs once (avoid transformers' stop_strings, which rebuilds a 100k-vocab CPU trie per call)
+        eos_ids = []
+        base_eos = self.model.generation_config.eos_token_id
+        if isinstance(base_eos, int):
+            eos_ids.append(base_eos)
+        elif isinstance(base_eos, (list, tuple)):
+            eos_ids.extend(int(x) for x in base_eos)
+        elif self.tokenizer.eos_token_id is not None:
+            eos_ids.append(int(self.tokenizer.eos_token_id))
+        for tok in ("<|im_end|>", "<|eot_id|>", "<|endoftext|>"):
+            tid = self.tokenizer.convert_tokens_to_ids(tok)
+            if isinstance(tid, int) and tid >= 0 and tid != self.tokenizer.unk_token_id and tid not in eos_ids:
+                eos_ids.append(tid)
+        self.eos_token_ids = eos_ids or None
+        dev_map = getattr(self.model, "hf_device_map", None)
+        if isinstance(dev_map, dict):
+            counts = {}
+            for v in dev_map.values():
+                counts[str(v)] = counts.get(str(v), 0) + 1
+            print(f"[hf_server] model ready, device_map={counts}, eos_ids={self.eos_token_ids}", flush=True)
+        else:
+            print(f"[hf_server] model ready on {getattr(self.model, 'device', device_map)}, eos_ids={self.eos_token_ids}", flush=True)
 
     def generate(self, messages, tools=None, max_tokens=2048, temperature=0.7, top_p=0.95, max_time=None):
         import torch
@@ -242,9 +263,9 @@ class HFEngine:
                 "max_new_tokens": int(max_tokens or 2048),
                 "do_sample": do_sample,
                 "pad_token_id": self.tokenizer.pad_token_id or self.tokenizer.eos_token_id,
-                "stop_strings": ["<|im_end|>"],
-                "tokenizer": self.tokenizer,
             }
+            if self.eos_token_ids:
+                gen_kwargs["eos_token_id"] = self.eos_token_ids
             if max_time is not None and float(max_time) > 0:
                 gen_kwargs["max_time"] = float(max_time)
             if do_sample:
@@ -252,20 +273,18 @@ class HFEngine:
                 if top_p is not None:
                     gen_kwargs["top_p"] = float(top_p)
 
+            t0 = time.time()
             out_ids = None
             try:
                 with torch.inference_mode():
-                    try:
-                        out_ids = self.model.generate(**enc, **gen_kwargs)
-                    except TypeError:
-                        # Older transformers without stop_strings/tokenizer kwarg
-                        gen_kwargs.pop("stop_strings", None)
-                        gen_kwargs.pop("tokenizer", None)
-                        out_ids = self.model.generate(**enc, **gen_kwargs)
+                    out_ids = self.model.generate(**enc, **gen_kwargs)
 
                 new_ids = out_ids[0][prompt_tokens:].detach().cpu()
                 completion_tokens = int(new_ids.shape[0])
                 raw_text = self.tokenizer.decode(new_ids, skip_special_tokens=True)
+                dt_s = max(0.01, time.time() - t0)
+                print(f"[hf_server] gen prompt={prompt_tokens} out={completion_tokens} "
+                      f"t={dt_s:.1f}s ({completion_tokens / dt_s:.1f} tok/s)", flush=True)
             finally:
                 del enc, out_ids
                 if torch.cuda.is_available():
