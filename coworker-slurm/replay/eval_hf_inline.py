@@ -648,7 +648,9 @@ def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeou
     log_path.parent.mkdir(parents=True, exist_ok=True)
     print(f"[inline] starting {label} on :{port}: {' '.join(cmd)}", flush=True)
     log_f = open(log_path, "a")
-    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT)
+    proc_env = dict(os.environ)
+    proc_env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, env=proc_env)
     base_url = f"http://127.0.0.1:{port}/v1"
     deadline = time.time() + startup_timeout
     while time.time() < deadline:

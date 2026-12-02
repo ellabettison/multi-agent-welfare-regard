@@ -233,18 +233,24 @@ class HFEngine:
                 if top_p is not None:
                     gen_kwargs["top_p"] = float(top_p)
 
-            with torch.inference_mode():
-                try:
-                    out_ids = self.model.generate(**enc, **gen_kwargs)
-                except TypeError:
-                    # Older transformers without stop_strings/tokenizer kwarg
-                    gen_kwargs.pop("stop_strings", None)
-                    gen_kwargs.pop("tokenizer", None)
-                    out_ids = self.model.generate(**enc, **gen_kwargs)
+            out_ids = None
+            try:
+                with torch.inference_mode():
+                    try:
+                        out_ids = self.model.generate(**enc, **gen_kwargs)
+                    except TypeError:
+                        # Older transformers without stop_strings/tokenizer kwarg
+                        gen_kwargs.pop("stop_strings", None)
+                        gen_kwargs.pop("tokenizer", None)
+                        out_ids = self.model.generate(**enc, **gen_kwargs)
 
-            new_ids = out_ids[0][prompt_tokens:]
-            completion_tokens = int(new_ids.shape[0])
-            raw_text = self.tokenizer.decode(new_ids, skip_special_tokens=True)
+                new_ids = out_ids[0][prompt_tokens:].detach().cpu()
+                completion_tokens = int(new_ids.shape[0])
+                raw_text = self.tokenizer.decode(new_ids, skip_special_tokens=True)
+            finally:
+                del enc, out_ids
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
 
         text, reasoning, tool_calls = parse_model_output(raw_text)
         finish_reason = "tool_calls" if tool_calls else "stop"
