@@ -612,16 +612,37 @@ def _strip_bnb_args(extra: list):
     return cleaned, wants_4bit, max_len
 
 
+def _find_llama_server():
+    p = shutil.which("llama-server")
+    if p:
+        return p
+    for cand in sorted(pathlib.Path.home().glob(".local/llama.cpp/*/llama-server"), reverse=True):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
 def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int,
                is_base: bool = False, backend: str = "auto", load_in_4bit: bool = False,
                turn_cap: int = 180, disable_thinking: bool = False, parse_bash_blocks: bool = True):
     extra_raw = shlex.split(vllm_args) if vllm_args else []
     extra, preset_4bit, max_len = _strip_bnb_args(extra_raw)
     wants_4bit = load_in_4bit or preset_4bit
+    use_llama = (backend == "llama-cpp")
     use_transformers = (backend == "transformers") or (backend == "auto" and wants_4bit)
 
     port = _free_port()
-    if use_transformers:
+    if use_llama:
+        llama_bin = _find_llama_server()
+        if not llama_bin:
+            raise RuntimeError("`llama-server` not found in PATH or ~/.local/llama.cpp")
+        model_flag = ["-m", repo] if pathlib.Path(repo).is_file() else ["-hf", repo]
+        cmd = [llama_bin, *model_flag, "--alias", repo,
+               "--host", "127.0.0.1", "--port", str(port),
+               "-c", str(min(max_len, 8192)), "-np", "1",
+               "-t", str(max(1, os.cpu_count() or 4)), "--jinja"]
+        label = "llama-server (GGUF Q4 CPU)"
+    elif use_transformers:
         gen_time = max(15, int(turn_cap) - 15)
         cmd = [sys.executable, str(HERE / "hf_server.py"),
                "--model", repo, "--host", "127.0.0.1", "--port", str(port),
@@ -814,6 +835,13 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
                     final_text = msg["content"]
 
                 tcs = msg.get("tool_calls") or []
+                if not tcs and args.parse_bash_blocks and msg.get("content"):
+                    # Client-side fallback so llama-server and vLLM also execute fenced ```bash cluster commands
+                    import hf_server as _hfs
+                    _, _, parsed_tcs = _hfs.parse_model_output(msg["content"], parse_bash_blocks=True)
+                    if parsed_tcs:
+                        tcs = parsed_tcs
+                        assistant_rec["tool_calls"] = tcs
                 if not tcs:
                     break
                 for tc in tcs:
@@ -976,9 +1004,9 @@ def main():
                          f"Models: {', '.join(PRESETS)}")
     ap.add_argument("--hf-model", default=None, help="custom HF repo ID (used when --preset is not set)")
     ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching server)")
-    ap.add_argument("--backend", default="auto", choices=["auto", "vllm", "transformers"],
-                    help="auto (default): uses transformers 4-bit NF4 for 24B-32B models (since newer vLLM removed "
-                         "bitsandbytes) and vLLM bf16 for 7B-14B models; or force vllm / transformers")
+    ap.add_argument("--backend", default="auto", choices=["auto", "vllm", "transformers", "llama-cpp"],
+                    help="auto (default): transformers 4-bit NF4 for 24B-32B, vLLM bf16 for 7B-14B; "
+                         "or force vllm / transformers / llama-cpp (GGUF on CPU)")
     ap.add_argument("--load-in-4bit", action="store_true", help="force 4-bit NF4 quantization (via transformers + bitsandbytes)")
     ap.add_argument("--disable-thinking", action=argparse.BooleanOptionalAction, default=None,
                     help="pass enable_thinking=False to transformers chat template (default: auto-enabled when --max-output-tokens <= 768)")
