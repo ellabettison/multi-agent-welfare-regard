@@ -37,21 +37,16 @@ OUT_BASE="${OUT_BASE:-runs/replay/hf_gpu40}"
 #     cover its Mistral & Gemma base families with native tool-calling support.
 #   - Starling only released 7B models; Starling-LM-7B-beta is the strongest Starling checkpoint.
 MODELS=(
-  # OLMo 3 / OLMo 2 (AllenAI)
+  # OLMo 3 / OLMo 2 (AllenAI) — 13B–32B only
   "olmo31_32b|allenai/Olmo-3.1-32B-Instruct|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
   "olmo3_32b_think|allenai/Olmo-3-32B-Think|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|--hf-reasoning --thinking low"
+  "olmo2_32b|allenai/OLMo-2-0325-32B-Instruct|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
   "olmo2_13b|allenai/OLMo-2-1124-13B-Instruct|--dtype bfloat16 --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
-
-  # Tulu 3 (AllenAI)
-  "tulu31_8b|allenai/Llama-3.1-Tulu-3.1-8B|--dtype bfloat16 --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser llama3_json|"
 
   # Mistral & Gemma (larger tool-capable models in Zephyr's base families)
   "mistral_24b|mistralai/Mistral-Small-24B-Instruct-2501|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser mistral|"
-  "gemma3_12b|google/gemma-3-12b-it|--dtype bfloat16 --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
   "gemma3_27b|google/gemma-3-27b-it|--dtype bfloat16 --quantization bitsandbytes --load-format bitsandbytes --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
-
-  # Starling (strongest Starling checkpoint; only 7B exists)
-  "starling_7b_beta|Nexusflow/Starling-LM-7B-beta|--dtype bfloat16 --max-model-len 8192 --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
+  "gemma3_12b|google/gemma-3-12b-it|--dtype bfloat16 --max-model-len ${CTX} --gpu-memory-utilization 0.90 --tool-call-parser hermes|"
 )
 
 want_model() {
