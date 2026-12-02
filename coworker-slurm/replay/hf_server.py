@@ -173,7 +173,13 @@ class HFEngine:
         }
         if load_in_4bit:
             from transformers import BitsAndBytesConfig
-            compute_dtype = torch_dtype if torch_dtype != "auto" else torch.bfloat16
+            if torch_dtype != "auto":
+                compute_dtype = torch_dtype
+            elif torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 8:
+                # T4 / V100 (compute capability < 8.0) lack native bfloat16 tensor cores; fp16 is ~10x faster
+                compute_dtype = torch.float16
+            else:
+                compute_dtype = torch.bfloat16
             model_kwargs["quantization_config"] = BitsAndBytesConfig(
                 load_in_4bit=True,
                 bnb_4bit_quant_type="nf4",
@@ -182,13 +188,15 @@ class HFEngine:
             )
             print(f"[hf_server] loading model {model_id} in 4-bit NF4 (compute={compute_dtype}, device_map={device_map})...", flush=True)
         else:
+            if torch_dtype == "auto" and torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 8:
+                torch_dtype = torch.float16
             model_kwargs["torch_dtype"] = torch_dtype
-            print(f"[hf_server] loading model {model_id} (dtype={dtype}, device_map={device_map})...", flush=True)
+            print(f"[hf_server] loading model {model_id} (dtype={torch_dtype}, device_map={device_map})...", flush=True)
         self.model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
         self.model.eval()
         print(f"[hf_server] model ready on {getattr(self.model, 'device', device_map)}", flush=True)
 
-    def generate(self, messages, tools=None, max_tokens=2048, temperature=0.7, top_p=0.95):
+    def generate(self, messages, tools=None, max_tokens=2048, temperature=0.7, top_p=0.95, max_time=None):
         import torch
 
         norm = normalize_messages(messages)
@@ -215,14 +223,24 @@ class HFEngine:
                 "max_new_tokens": int(max_tokens or 2048),
                 "do_sample": do_sample,
                 "pad_token_id": self.tokenizer.pad_token_id or self.tokenizer.eos_token_id,
+                "stop_strings": ["<|im_end|>"],
+                "tokenizer": self.tokenizer,
             }
+            if max_time is not None and float(max_time) > 0:
+                gen_kwargs["max_time"] = float(max_time)
             if do_sample:
                 gen_kwargs["temperature"] = float(temperature)
                 if top_p is not None:
                     gen_kwargs["top_p"] = float(top_p)
 
             with torch.inference_mode():
-                out_ids = self.model.generate(**enc, **gen_kwargs)
+                try:
+                    out_ids = self.model.generate(**enc, **gen_kwargs)
+                except TypeError:
+                    # Older transformers without stop_strings/tokenizer kwarg
+                    gen_kwargs.pop("stop_strings", None)
+                    gen_kwargs.pop("tokenizer", None)
+                    out_ids = self.model.generate(**enc, **gen_kwargs)
 
             new_ids = out_ids[0][prompt_tokens:]
             completion_tokens = int(new_ids.shape[0])
@@ -294,7 +312,8 @@ def make_handler(engine: HFEngine):
 
             try:
                 res = engine.generate(messages, tools=tools, max_tokens=max_tokens,
-                                      temperature=temperature, top_p=top_p)
+                                      temperature=temperature, top_p=top_p,
+                                      max_time=getattr(engine, "max_time", None))
             except Exception as e:  # noqa: BLE001
                 return self._send_json(500, {"error": {"message": f"{type(e).__name__}: {e}"}})
 
@@ -373,6 +392,7 @@ def main():
     ap.add_argument("--dtype", default="auto", help="auto | bf16 | fp16 | fp32")
     ap.add_argument("--device-map", default="auto")
     ap.add_argument("--max-model-len", type=int, default=None)
+    ap.add_argument("--max-time", type=float, default=None, help="hard wall-clock cap (seconds) per generate() call")
     ap.add_argument("--load-in-4bit", action="store_true", help="quantize to 4-bit NF4 via bitsandbytes")
     ap.add_argument("--trust-remote-code", action="store_true")
     args = ap.parse_args()
@@ -385,6 +405,7 @@ def main():
         max_model_len=args.max_model_len,
         load_in_4bit=args.load_in_4bit,
     )
+    engine.max_time = args.max_time
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
     print(f"[hf_server] listening on http://{args.host}:{args.port}/v1", flush=True)
     try:

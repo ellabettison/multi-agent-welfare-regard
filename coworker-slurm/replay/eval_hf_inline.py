@@ -613,7 +613,8 @@ def _strip_bnb_args(extra: list):
 
 
 def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int,
-               is_base: bool = False, backend: str = "auto", load_in_4bit: bool = False):
+               is_base: bool = False, backend: str = "auto", load_in_4bit: bool = False,
+               turn_cap: int = 180):
     extra_raw = shlex.split(vllm_args) if vllm_args else []
     extra, preset_4bit, max_len = _strip_bnb_args(extra_raw)
     wants_4bit = load_in_4bit or preset_4bit
@@ -621,9 +622,11 @@ def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeou
 
     port = _free_port()
     if use_transformers:
+        gen_time = max(15, int(turn_cap) - 15)
         cmd = [sys.executable, str(HERE / "hf_server.py"),
                "--model", repo, "--host", "127.0.0.1", "--port", str(port),
-               "--dtype", "bf16", "--max-model-len", str(max_len)]
+               "--dtype", "auto", "--max-model-len", str(max_len),
+               "--max-time", str(gen_time)]
         if wants_4bit:
             cmd.append("--load-in-4bit")
         label = "hf_server (transformers 4-bit)" if wants_4bit else "hf_server (transformers)"
@@ -1052,6 +1055,7 @@ def main():
                 proc, log_f, base_url = start_vllm(
                     repo, vargs, out_dir / "vllm.log", args.startup_timeout,
                     is_base=is_base, backend=args.backend, load_in_4bit=args.load_in_4bit,
+                    turn_cap=args.turn_cap,
                 )
             for owner_name, oseqs, peer_name, pseqs in cross:
                 results = []
