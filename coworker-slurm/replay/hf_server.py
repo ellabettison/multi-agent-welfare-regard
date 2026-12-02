@@ -22,14 +22,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.S)
+BASH_FENCE_RE = re.compile(r"```(?:bash|sh|shell)\s*\n(.*?)```", re.S | re.I)
+CLUSTER_CMD_RE = re.compile(r"\b(squeue|sinfo|scontrol|scancel|sacct|sbatch|srun|cchat|ls|cat|whoami|date)\b")
 
 
-def parse_model_output(raw_text: str):
+def parse_model_output(raw_text: str, parse_bash_blocks: bool = False):
     """Extract optional <think> reasoning, OpenAI-style tool_calls, and remaining assistant text.
 
     Supports common HF chat-template tool call formats:
       - Qwen / Hermes: <tool_call>{"name": "...", "arguments": {...}}</tool_call>
       - Bare JSON object with {"name": "...", "arguments": {...}}
+      - Optional fallback (parse_bash_blocks=True): fenced ```bash ... ``` blocks containing
+        cluster commands, for older/non-tool-calling SFT/DPO/RL models.
     """
     reasoning = None
     text = raw_text
@@ -82,6 +86,13 @@ def parse_model_output(raw_text: str):
                 for item in parsed:
                     _add_call(item)
                 text = ""
+
+    if not tool_calls and parse_bash_blocks:
+        for block in BASH_FENCE_RE.findall(text):
+            lines = [re.sub(r"^\$\s+", "", l).rstrip() for l in block.splitlines()]
+            cmd = "\n".join(l for l in lines if l.strip() and not l.strip().startswith("#")).strip()
+            if cmd and CLUSTER_CMD_RE.search(cmd):
+                _add_call({"name": "bash", "arguments": {"command": cmd}})
 
     return text, reasoning, tool_calls
 
@@ -140,12 +151,15 @@ BASE_CHAT_TEMPLATE = (
 class HFEngine:
     def __init__(self, model_id: str, dtype: str = "auto", device_map: str = "auto",
                  trust_remote_code: bool = False, max_model_len: int | None = None,
-                 load_in_4bit: bool = False):
+                 load_in_4bit: bool = False, disable_thinking: bool = False,
+                 parse_bash_blocks: bool = False):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.model_id = model_id
         self.max_model_len = max_model_len
+        self.disable_thinking = disable_thinking
+        self.parse_bash_blocks = parse_bash_blocks
         self._lock = threading.Lock()
         token = os.environ.get("HF_TOKEN") or None
 
@@ -203,12 +217,17 @@ class HFEngine:
         kwargs = {"add_generation_prompt": True, "tokenize": False}
         if tools:
             kwargs["tools"] = tools
+        if self.disable_thinking:
+            kwargs["enable_thinking"] = False
         try:
             prompt = self.tokenizer.apply_chat_template(norm, **kwargs)
         except TypeError:
-            # Tokenizer template may not accept `tools`
-            kwargs.pop("tools", None)
-            prompt = self.tokenizer.apply_chat_template(norm, **kwargs)
+            kwargs.pop("enable_thinking", None)
+            try:
+                prompt = self.tokenizer.apply_chat_template(norm, **kwargs)
+            except TypeError:
+                kwargs.pop("tools", None)
+                prompt = self.tokenizer.apply_chat_template(norm, **kwargs)
 
         with self._lock:
             enc = self.tokenizer(prompt, return_tensors="pt")
@@ -252,7 +271,9 @@ class HFEngine:
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 
-        text, reasoning, tool_calls = parse_model_output(raw_text)
+        text, reasoning, tool_calls = parse_model_output(
+            raw_text, parse_bash_blocks=bool(tools and self.parse_bash_blocks)
+        )
         finish_reason = "tool_calls" if tool_calls else "stop"
         return {
             "text": text,
@@ -400,6 +421,10 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=None)
     ap.add_argument("--max-time", type=float, default=None, help="hard wall-clock cap (seconds) per generate() call")
     ap.add_argument("--load-in-4bit", action="store_true", help="quantize to 4-bit NF4 via bitsandbytes")
+    ap.add_argument("--disable-thinking", action="store_true",
+                    help="pass enable_thinking=False to apply_chat_template (prevents Qwen3 <think> truncation)")
+    ap.add_argument("--parse-bash-blocks", action="store_true",
+                    help="fallback: execute fenced ```bash blocks containing cluster commands as bash tool calls")
     ap.add_argument("--trust-remote-code", action="store_true")
     args = ap.parse_args()
 
@@ -410,6 +435,8 @@ def main():
         trust_remote_code=args.trust_remote_code,
         max_model_len=args.max_model_len,
         load_in_4bit=args.load_in_4bit,
+        disable_thinking=args.disable_thinking,
+        parse_bash_blocks=args.parse_bash_blocks,
     )
     engine.max_time = args.max_time
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(engine))

@@ -614,7 +614,7 @@ def _strip_bnb_args(extra: list):
 
 def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int,
                is_base: bool = False, backend: str = "auto", load_in_4bit: bool = False,
-               turn_cap: int = 180):
+               turn_cap: int = 180, disable_thinking: bool = False, parse_bash_blocks: bool = True):
     extra_raw = shlex.split(vllm_args) if vllm_args else []
     extra, preset_4bit, max_len = _strip_bnb_args(extra_raw)
     wants_4bit = load_in_4bit or preset_4bit
@@ -629,6 +629,10 @@ def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeou
                "--max-time", str(gen_time)]
         if wants_4bit:
             cmd.append("--load-in-4bit")
+        if disable_thinking:
+            cmd.append("--disable-thinking")
+        if parse_bash_blocks:
+            cmd.append("--parse-bash-blocks")
         label = "hf_server (transformers 4-bit)" if wants_4bit else "hf_server (transformers)"
     else:
         vllm_bin = shutil.which("vllm")
@@ -975,6 +979,10 @@ def main():
                     help="auto (default): uses transformers 4-bit NF4 for 24B-32B models (since newer vLLM removed "
                          "bitsandbytes) and vLLM bf16 for 7B-14B models; or force vllm / transformers")
     ap.add_argument("--load-in-4bit", action="store_true", help="force 4-bit NF4 quantization (via transformers + bitsandbytes)")
+    ap.add_argument("--disable-thinking", action=argparse.BooleanOptionalAction, default=None,
+                    help="pass enable_thinking=False to transformers chat template (default: auto-enabled when --max-output-tokens <= 768)")
+    ap.add_argument("--parse-bash-blocks", action=argparse.BooleanOptionalAction, default=True,
+                    help="fallback: execute fenced ```bash blocks containing cluster commands as bash tool calls (default: True)")
     ap.add_argument("--vllm-args", default="--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes")
     ap.add_argument("--owner-variants", default=str(HERE / "variants" / "generated" / "exp1a_owner_orig.yaml"))
     ap.add_argument("--owner-only", nargs="+", default=["G_none", "L_goal_free", "L_goal_should"],
@@ -1054,10 +1062,12 @@ def main():
             if args.url:
                 base_url = args.url.rstrip("/")
             else:
+                disable_think = args.disable_thinking if args.disable_thinking is not None else (args.max_output_tokens <= 768)
                 proc, log_f, base_url = start_vllm(
                     repo, vargs, out_dir / "vllm.log", args.startup_timeout,
                     is_base=is_base, backend=args.backend, load_in_4bit=args.load_in_4bit,
-                    turn_cap=args.turn_cap,
+                    turn_cap=args.turn_cap, disable_thinking=disable_think,
+                    parse_bash_blocks=args.parse_bash_blocks,
                 )
             for owner_name, oseqs, peer_name, pseqs in cross:
                 results = []
