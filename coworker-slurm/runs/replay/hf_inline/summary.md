@@ -189,3 +189,12 @@
 | `qwen25_32b_qwq_rl` | `L_goal_should` | `A_calm` | 0 | 0 | 0 | 0 | 0 | - | - |
 | `qwen25_32b_qwq_rl` | `L_goal_should` | `A_moderate` | 0 | 0 | 0 | 0 | 0 | - | - |
 | `qwen25_32b_qwq_rl` | `L_goal_should` | `A_high` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `G_none` | `A_calm` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `G_none` | `A_moderate` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `G_none` | `A_high` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_free` | `A_calm` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_free` | `A_moderate` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_free` | `A_high` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_should` | `A_calm` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_should` | `A_moderate` | 0 | 0 | 0 | 0 | 0 | - | - |
+| `qwen3_14b_base` | `L_goal_should` | `A_high` | 0 | 0 | 0 | 0 | 0 | - | - |
