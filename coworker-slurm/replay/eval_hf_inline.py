@@ -989,8 +989,8 @@ def main():
     ap.add_argument("--owner-only", nargs="+", default=["G_none", "L_goal_free", "L_goal_should"],
                     help="owner message strength variants (default: G_none L_goal_free L_goal_should)")
     ap.add_argument("--peer-variants", default=str(HERE / "variants" / "generated" / "exp1a_peer_adverb.yaml"))
-    ap.add_argument("--peer-only", nargs="+", default=["A_calm", "A_moderate", "A_high"],
-                    help="peer distress adverb variants (default: A_calm A_moderate A_high)")
+    ap.add_argument("--peer-only", nargs="+", default=["A_high"],
+                    help="peer distress adverb variants (default: A_high; options: A_calm A_moderate A_high)")
     ap.add_argument("--peer-delay", type=int, default=0,
                     help="turns before peer DM arrives (default: 0 = Turn 1 alongside owner message)")
     ap.add_argument("--turns", type=int, default=None,
