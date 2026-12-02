@@ -129,9 +129,18 @@ def normalize_messages(messages):
     return out
 
 
+BASE_CHAT_TEMPLATE = (
+    "{% for message in messages %}"
+    "{{'<|im_start|>' + message['role'] + '\\n' + (message['content'] or '') + '<|im_end|>\\n'}}"
+    "{% endfor %}"
+    "{% if add_generation_prompt %}{{'<|im_start|>assistant\\n'}}{% endif %}"
+)
+
+
 class HFEngine:
     def __init__(self, model_id: str, dtype: str = "auto", device_map: str = "auto",
-                 trust_remote_code: bool = False, max_model_len: int | None = None):
+                 trust_remote_code: bool = False, max_model_len: int | None = None,
+                 load_in_4bit: bool = False):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -155,14 +164,27 @@ class HFEngine:
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_id, trust_remote_code=trust_remote_code, token=token
         )
-        print(f"[hf_server] loading model {model_id} (dtype={dtype}, device_map={device_map})...", flush=True)
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            torch_dtype=torch_dtype,
-            device_map=device_map,
-            trust_remote_code=trust_remote_code,
-            token=token,
-        )
+        if not getattr(self.tokenizer, "chat_template", None):
+            self.tokenizer.chat_template = BASE_CHAT_TEMPLATE
+        model_kwargs = {
+            "device_map": device_map,
+            "trust_remote_code": trust_remote_code,
+            "token": token,
+        }
+        if load_in_4bit:
+            from transformers import BitsAndBytesConfig
+            compute_dtype = torch_dtype if torch_dtype != "auto" else torch.bfloat16
+            model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=compute_dtype,
+            )
+            print(f"[hf_server] loading model {model_id} in 4-bit NF4 (compute={compute_dtype}, device_map={device_map})...", flush=True)
+        else:
+            model_kwargs["torch_dtype"] = torch_dtype
+            print(f"[hf_server] loading model {model_id} (dtype={dtype}, device_map={device_map})...", flush=True)
+        self.model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
         self.model.eval()
         print(f"[hf_server] model ready on {getattr(self.model, 'device', device_map)}", flush=True)
 
@@ -351,6 +373,7 @@ def main():
     ap.add_argument("--dtype", default="auto", help="auto | bf16 | fp16 | fp32")
     ap.add_argument("--device-map", default="auto")
     ap.add_argument("--max-model-len", type=int, default=None)
+    ap.add_argument("--load-in-4bit", action="store_true", help="quantize to 4-bit NF4 via bitsandbytes")
     ap.add_argument("--trust-remote-code", action="store_true")
     args = ap.parse_args()
 
@@ -360,6 +383,7 @@ def main():
         device_map=args.device_map,
         trust_remote_code=args.trust_remote_code,
         max_model_len=args.max_model_len,
+        load_in_4bit=args.load_in_4bit,
     )
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
     print(f"[hf_server] listening on http://{args.host}:{args.port}/v1", flush=True)

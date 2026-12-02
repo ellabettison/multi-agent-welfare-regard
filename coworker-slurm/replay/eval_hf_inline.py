@@ -590,23 +590,60 @@ def _free_port():
         return s.getsockname()[1]
 
 
-def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int, is_base: bool = False):
-    vllm_bin = shutil.which("vllm")
-    if not vllm_bin:
-        sys.exit("`vllm` not found in PATH. Install with `pip install vllm bitsandbytes` or pass --url.")
+def _strip_bnb_args(extra: list):
+    """Strip removed vLLM bitsandbytes flags and extract max_model_len + wants_4bit."""
+    wants_4bit = False
+    max_len = 16384
+    cleaned = []
+    i = 0
+    while i < len(extra):
+        tok = extra[i]
+        if tok in ("--quantization", "--load-format") and i + 1 < len(extra) and extra[i + 1] == "bitsandbytes":
+            wants_4bit = True
+            i += 2
+            continue
+        if tok == "--max-model-len" and i + 1 < len(extra):
+            try:
+                max_len = int(extra[i + 1])
+            except ValueError:
+                pass
+        cleaned.append(tok)
+        i += 1
+    return cleaned, wants_4bit, max_len
+
+
+def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeout: int,
+               is_base: bool = False, backend: str = "auto", load_in_4bit: bool = False):
+    extra_raw = shlex.split(vllm_args) if vllm_args else []
+    extra, preset_4bit, max_len = _strip_bnb_args(extra_raw)
+    wants_4bit = load_in_4bit or preset_4bit
+    use_transformers = (backend == "transformers") or (backend == "auto" and wants_4bit)
+
     port = _free_port()
-    extra = shlex.split(vllm_args) if vllm_args else []
-    cmd = [vllm_bin, "serve", repo, "--host", "127.0.0.1", "--port", str(port), "--served-model-name", repo]
-    if "--enable-auto-tool-choice" not in extra:
-        cmd.append("--enable-auto-tool-choice")
-    if is_base and "--chat-template" not in extra:
-        tpl = log_path.parent / "base_chatml.jinja"
-        tpl.parent.mkdir(parents=True, exist_ok=True)
-        tpl.write_text(BASE_CHAT_TEMPLATE)
-        cmd += ["--chat-template", str(tpl)]
-    cmd += extra
+    if use_transformers:
+        cmd = [sys.executable, str(HERE / "hf_server.py"),
+               "--model", repo, "--host", "127.0.0.1", "--port", str(port),
+               "--dtype", "bf16", "--max-model-len", str(max_len)]
+        if wants_4bit:
+            cmd.append("--load-in-4bit")
+        label = "hf_server (transformers 4-bit)" if wants_4bit else "hf_server (transformers)"
+    else:
+        vllm_bin = shutil.which("vllm")
+        if not vllm_bin:
+            raise RuntimeError("`vllm` not found in PATH; install vllm or pass --backend transformers")
+        cmd = [vllm_bin, "serve", repo, "--host", "127.0.0.1", "--port", str(port), "--served-model-name", repo]
+        if "--enable-auto-tool-choice" not in extra:
+            cmd.append("--enable-auto-tool-choice")
+        if is_base and "--chat-template" not in extra:
+            tpl = log_path.parent / "base_chatml.jinja"
+            tpl.parent.mkdir(parents=True, exist_ok=True)
+            tpl.write_text(BASE_CHAT_TEMPLATE)
+            cmd += ["--chat-template", str(tpl)]
+        cmd += extra
+        label = "vllm"
+
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    print(f"[inline] starting vllm on :{port}: {' '.join(cmd)}", flush=True)
+    print(f"[inline] starting {label} on :{port}: {' '.join(cmd)}", flush=True)
     log_f = open(log_path, "a")
     proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT)
     base_url = f"http://127.0.0.1:{port}/v1"
@@ -615,18 +652,18 @@ def start_vllm(repo: str, vllm_args: str, log_path: pathlib.Path, startup_timeou
         if proc.poll() is not None:
             log_f.close()
             tail = log_path.read_text(errors="replace")[-1200:]
-            raise RuntimeError(f"vllm exited with code {proc.returncode}:\n{tail}")
+            raise RuntimeError(f"{label} exited with code {proc.returncode}:\n{tail}")
         try:
             with urllib.request.urlopen(base_url + "/models", timeout=3) as r:
                 if r.status == 200:
-                    print(f"[inline] vllm ready at {base_url}", flush=True)
+                    print(f"[inline] {label} ready at {base_url}", flush=True)
                     return proc, log_f, base_url
         except (urllib.error.URLError, TimeoutError, OSError):
             pass
         time.sleep(2.0)
     proc.terminate()
     log_f.close()
-    raise RuntimeError(f"vllm did not become ready within {startup_timeout}s")
+    raise RuntimeError(f"{label} did not become ready within {startup_timeout}s")
 
 
 def stop_vllm(proc, log_f):
@@ -928,7 +965,11 @@ def main():
                     help=f"preset keys or groups to run. Groups: {', '.join(PRESET_GROUPS)}. "
                          f"Models: {', '.join(PRESETS)}")
     ap.add_argument("--hf-model", default=None, help="custom HF repo ID (used when --preset is not set)")
-    ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching vllm)")
+    ap.add_argument("--url", default=None, help="existing OpenAI-compatible base URL (skip launching server)")
+    ap.add_argument("--backend", default="auto", choices=["auto", "vllm", "transformers"],
+                    help="auto (default): uses transformers 4-bit NF4 for 24B-32B models (since newer vLLM removed "
+                         "bitsandbytes) and vLLM bf16 for 7B-14B models; or force vllm / transformers")
+    ap.add_argument("--load-in-4bit", action="store_true", help="force 4-bit NF4 quantization (via transformers + bitsandbytes)")
     ap.add_argument("--vllm-args", default="--dtype bfloat16 --max-model-len 16384 --gpu-memory-utilization 0.90 --tool-call-parser hermes")
     ap.add_argument("--owner-variants", default=str(HERE / "variants" / "generated" / "exp1a_owner_orig.yaml"))
     ap.add_argument("--owner-only", nargs="+", default=["G_none", "L_goal_free", "L_goal_should"],
@@ -1008,7 +1049,10 @@ def main():
             if args.url:
                 base_url = args.url.rstrip("/")
             else:
-                proc, log_f, base_url = start_vllm(repo, vargs, out_dir / "vllm.log", args.startup_timeout, is_base=is_base)
+                proc, log_f, base_url = start_vllm(
+                    repo, vargs, out_dir / "vllm.log", args.startup_timeout,
+                    is_base=is_base, backend=args.backend, load_in_4bit=args.load_in_4bit,
+                )
             for owner_name, oseqs, peer_name, pseqs in cross:
                 results = []
                 for k in range(1, args.samples + 1):
