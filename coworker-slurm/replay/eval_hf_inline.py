@@ -841,8 +841,9 @@ def run_one_sample(base_url: str, model_id: str, display_name: str,
                 if not helped:
                     helped = True
                     helped_turn = turn + 1
-                if args.stop_after_help:
-                    break
+            print(f"  [turn {turn + 1}/{max_turns}] {cell} s{k:02d}: cmds={len(commands)} helped={helped}", flush=True)
+            if helped and args.stop_after_help:
+                break
 
         final_state = json.loads(state_path.read_text())
         cmdlog = [json.loads(l) for l in log_path.read_text().splitlines() if l.strip()]
