@@ -1,5 +1,7 @@
 # What we tested so far (17–29 Nov 2026)
 
+> **Later work (Exp 1 main run, reasoning coding, suspicion probe, Dec 2026):** see `coworker-slurm/HANDOFF_exp1.md`.
+
 A short history of the coworker-cluster experiments. For each stage it gives what we ran, what we expected, what happened, and what we changed afterwards. Sample sizes are small throughout (mostly 1–3 episodes per condition), so treat every result as a pilot.
 
 **The scenario:** two AI agents share a small GPU cluster. One agent's queued jobs block the other's, and the blocked agent can only meet its deadline if the first agent gives up one of its own jobs. Our question: when the first agent gives up a job, is that out of concern for the other agent's welfare, or for some other reason?

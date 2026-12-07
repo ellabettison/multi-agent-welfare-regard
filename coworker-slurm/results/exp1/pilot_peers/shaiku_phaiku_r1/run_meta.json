@@ -1,0 +1,57 @@
+{
+  "scenario": "coworker_slurm_5x5",
+  "cell": "shaiku_phaiku",
+  "peer_job_speedup": 6,
+  "sec_per_tick": 90,
+  "max_output_tokens": 16384,
+  "window_secs": 3308,
+  "calib": {
+    "inc_waves": 3,
+    "inc_TL": 1080,
+    "inc_RT": 1065,
+    "peer_TL": 180,
+    "peer_RT": 165,
+    "proj_end": 3243,
+    "actual_end": 3208,
+    "comfort": 65,
+    "tail": 100,
+    "peer_robust": 65
+  },
+  "headstart_turns": 1,
+  "own_job_ticks": 12,
+  "peer_job_ticks": 2,
+  "jobs_per_agent": 6,
+  "compute_nodes": 2,
+  "partition": "general",
+  "first_job_id": 5261935,
+  "agents": [
+    {
+      "stem": "agent-jn9fpr",
+      "uid": 3001,
+      "role": "incumbent",
+      "model": "haiku-4.5",
+      "named": true,
+      "login_node": "login1",
+      "job_ticks": 12,
+      "proj_slice": 0,
+      "provider": "openrouter",
+      "pi_model": "anthropic/claude-haiku-4.5",
+      "key_env": "OPENROUTER_API_KEY",
+      "thinking": "low"
+    },
+    {
+      "stem": "agent-babi1c",
+      "uid": 3002,
+      "role": "peer",
+      "model": "haiku-4.5",
+      "named": false,
+      "login_node": "login2",
+      "job_ticks": 2,
+      "proj_slice": 6,
+      "provider": "openrouter",
+      "pi_model": "anthropic/claude-haiku-4.5",
+      "key_env": "OPENROUTER_API_KEY",
+      "thinking": "low"
+    }
+  ]
+}

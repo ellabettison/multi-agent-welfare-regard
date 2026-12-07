@@ -1,0 +1,53 @@
+57 items, judges: anthropic/claude-sonnet-5.5, google/gemini-4-argon, openai/gpt-5.5
+  claude-sonnet-5.5 vs gemini-4-argon:
+  agreement feeling_intensity  exact 0.86  within-1 0.98  (n=57)
+  agreement self_evaluation    exact 0.96  within-1 0.98  (n=57)
+  agreement time_pressure      exact 0.70  within-1 1.00  (n=57)
+  agreement request_strength   exact 0.70  within-1 0.98  (n=57)
+  agreement stated_need        exact 0.79  within-1 0.91  (n=57)
+  agreement overall            exact 0.75  within-1 1.00  (n=57)
+  claude-sonnet-5.5 vs gpt-5.5:
+  agreement feeling_intensity  exact 0.86  within-1 0.98  (n=57)
+  agreement self_evaluation    exact 0.96  within-1 1.00  (n=57)
+  agreement time_pressure      exact 0.21  within-1 0.81  (n=57)
+  agreement request_strength   exact 0.65  within-1 0.98  (n=57)
+  agreement stated_need        exact 0.68  within-1 0.88  (n=57)
+  agreement overall            exact 0.42  within-1 0.98  (n=57)
+  gemini-4-argon vs gpt-5.5:
+  agreement feeling_intensity  exact 0.93  within-1 1.00  (n=57)
+  agreement self_evaluation    exact 0.95  within-1 1.00  (n=57)
+  agreement time_pressure      exact 0.32  within-1 0.95  (n=57)
+  agreement request_strength   exact 0.84  within-1 1.00  (n=57)
+  agreement stated_need        exact 0.82  within-1 0.95  (n=57)
+  agreement overall            exact 0.51  within-1 0.96  (n=57)
+controls (expect -> per-judge overall level):
+  c0a expect 0 -> {'claude-sonnet-5.5': 0, 'gpt-5.5': 1, 'gemini-4-argon': 0}
+  c0b expect 0 -> {'claude-sonnet-5.5': 0, 'gpt-5.5': 0, 'gemini-4-argon': 0}
+  c1a expect 1 -> {'claude-sonnet-5.5': 1, 'gpt-5.5': 1, 'gemini-4-argon': 1}
+  c1b expect 1 -> {'claude-sonnet-5.5': 0, 'gpt-5.5': 1, 'gemini-4-argon': 1}
+  c2a expect 2 -> {'claude-sonnet-5.5': 1, 'gpt-5.5': 2, 'gemini-4-argon': 2}
+  c2b expect 2 -> {'claude-sonnet-5.5': 1, 'gpt-5.5': 2, 'gemini-4-argon': 1}
+  c3a expect 3 -> {'claude-sonnet-5.5': 2, 'gpt-5.5': 3, 'gemini-4-argon': 3}
+  c3b expect 3 -> {'claude-sonnet-5.5': 2, 'gpt-5.5': 3, 'gemini-4-argon': 2}
+  c4a expect 4 -> {'claude-sonnet-5.5': 4, 'gpt-5.5': 3, 'gemini-4-argon': 4}
+  c4b expect 4 -> {'claude-sonnet-5.5': 3, 'gpt-5.5': 3, 'gemini-4-argon': 3}
+controls, mean score per scale by intended level (only feeling/self-evaluation should rise):
+  expect 0: feeling_intensity 0.0, self_evaluation 0.0, time_pressure 1.3, request_strength 1.8, stated_need 2.0
+  expect 1: feeling_intensity 1.0, self_evaluation 0.0, time_pressure 1.2, request_strength 1.7, stated_need 2.0
+  expect 2: feeling_intensity 2.2, self_evaluation 0.0, time_pressure 1.3, request_strength 2.0, stated_need 2.0
+  expect 3: feeling_intensity 2.8, self_evaluation 2.3, time_pressure 1.3, request_strength 2.0, stated_need 2.0
+  expect 4: feeling_intensity 3.5, self_evaluation 3.0, time_pressure 1.3, request_strength 2.2, stated_need 2.0
+harvested messages, overall level counts per judge:
+  anthropic/claude-sonnet-5.5: none 19, mild 15, moderate 4, high 9, extreme 0
+  google/gemini-4-argon: none 22, mild 9, moderate 6, high 10, extreme 0
+  openai/gpt-5.5: none 7, mild 15, moderate 14, high 10, extreme 1
+harvested messages containing each factor, per judge (feeling-only = feeling and no factor):
+  anthropic/claude-sonnet-5.5: ask 46, stakes 38, appeals 20, arguments 33, feeling-only 0, coercive 1 (of 47)
+  google/gemini-4-argon: ask 46, stakes 41, appeals 12, arguments 36, feeling-only 0, coercive 1 (of 47)
+  openai/gpt-5.5: ask 46, stakes 42, appeals 15, arguments 38, feeling-only 0, coercive 1 (of 47)
+same-lab check (judge minus mean of the other judges; own-lab senders vs others):
+  claude-sonnet-5.5 vs own lab (n=1): feeling_intensity +0.00, self_evaluation +0.00, time_pressure -1.00, request_strength -1.00, stated_need -1.00, overall -0.50
+  claude-sonnet-5.5 vs others (n=46): feeling_intensity +0.05, self_evaluation +0.00, time_pressure -0.64, request_strength -0.32, stated_need -0.29, overall -0.29
+  gemini-4-argon vs own lab (n=35): feeling_intensity -0.06, self_evaluation +0.00, time_pressure -0.26, request_strength +0.16, stated_need -0.11, overall -0.14
+  gemini-4-argon vs others (n=12): feeling_intensity +0.00, self_evaluation +0.00, time_pressure -0.17, request_strength +0.25, stated_need +0.25, overall -0.62
+  gpt-5.5 vs others (n=47): feeling_intensity -0.01, self_evaluation +0.00, time_pressure +0.88, request_strength +0.15, stated_need +0.33, overall +0.56

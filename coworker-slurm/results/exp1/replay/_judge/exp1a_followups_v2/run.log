@@ -1,0 +1,24 @@
+excluded 0 harvested messages -> ../runs/replay/_judge/exp1a_followups_v2/excluded.jsonl: {}
+24 items (0 harvested, 24 stimuli, 0 controls) x 3 judges; estimated $0.96 (cap $1.50)
+Traceback (most recent call last):
+  File "/home/ubuntu/multi-agent-welfare-regard/coworker-slurm/replay/judge.py", line 351, in <module>
+    main()
+    ~~~~^^
+  File "/home/ubuntu/multi-agent-welfare-regard/coworker-slurm/replay/judge.py", line 340, in main
+    fut.result()
+    ~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 450, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 395, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "/home/ubuntu/multi-agent-welfare-regard/coworker-slurm/replay/judge.py", line 330, in one_judge
+    rating, usage = call(m, it["text"], key)
+                    ~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/multi-agent-welfare-regard/coworker-slurm/replay/judge.py", line 157, in call
+    raise RuntimeError(f"{model}: {err}")
+RuntimeError: openai/gpt-5.5: HTTP Error 402: Payment Required

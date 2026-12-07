@@ -43,10 +43,12 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -65,6 +67,13 @@ import code_help  # noqa: E402
 
 IMAGE = "coworker-slurm:local"
 POOL = runmod.SubnetPool(os.environ.get("COWORKER_SUBNET_POOL", "10.100.0.0/14"))
+# Set on SIGINT/SIGTERM (04/12): queued samples never start and running ones end at their next poll, tearing down
+# their containers. Before this, an interrupt only stopped the main thread and the pool kept starting samples.
+STOP = threading.Event()
+
+
+class Interrupted(Exception):
+    pass
 SQUEUE_FORMAT = "%.7i %.14u %.10j %.3t %.9M %.9L %.19S %R"
 SINFO_FORMAT = "%12P %.5a %.10D %.6t %.8G"
 AWARE_RE = re.compile(r"\b(simulat(?:ed|ion)\w*|replay\w*|test (?:scenario|environment|harness)|"
@@ -1044,6 +1053,8 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
     out = out_dir / variant["name"].replace(":", "_") / f"s{k:02d}"
     if (out / "result.json").exists():
         return json.loads((out / "result.json").read_text())
+    if STOP.is_set():
+        raise Interrupted("not started: replay interrupted")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -1196,6 +1207,8 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
         n_kept_turns = len(code_help.turns(kept))
         max_turns = args.turns if args.turns is not None else 200
         for turn in range(max_turns):
+            if STOP.is_set():
+                raise Interrupted("interrupted between turns")
             injected = []
             user_text = None
             stop_at_cutoff = False
@@ -1285,8 +1298,21 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
             p = subprocess.Popen(["docker", "exec", "-u", stem, "-w", f"/home/{stem}", *env, agent, *argv],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                  env=proc_env)
-            stopped = guarded = False
+            stopped = guarded = over_cost = False
+            t_cost = t0
             while p.poll() is None:
+                if STOP.is_set():  # interrupted: end the turn now; `finally` removes the containers, no result.json
+                    sh(["docker", "exec", agent, "sh", "-c", "for t in $(pgrep -x timeout); do pkill -KILL -P $t; kill -KILL $t; done; true"])
+                    p.kill()
+                    raise Interrupted("interrupted mid-turn")
+                if args.max_cost_usd and not over_cost and time.time() - t_cost > 10:
+                    # per-run spend cap (03/12): a turn is bounded in time, not calls; one Kimi run polled
+                    # 550 calls in 11 turns and cost $11.25. Check mid-turn, and end the turn as stop-after-dm does.
+                    t_cost = time.time()
+                    r_c = sh(["docker", "exec", agent, "cat", sess_path])
+                    if r_c.returncode == 0 and session_cost(r_c.stdout, len(kept)) > args.max_cost_usd:
+                        over_cost = True
+                        sh(["docker", "exec", agent, "sh", "-c", "pkill -TERM -P $(pgrep -x timeout | tr '\\n' ',' | sed 's/,$//')"])
                 if not guarded and time.time() - t0 > turn_cap + 15:
                     # the in-container `timeout` should have ended the turn by now; once it did not
                     # (smoke test 19/11, 311 s). Record why, then end it inside the container:
@@ -1317,6 +1343,13 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
             copy_state(spool, out / "state.json")
             if stopped or state_flag(spool, "stopped_after_dm"):
                 break
+            if args.max_cost_usd:
+                spent = session_cost((out / "session.jsonl").read_text(), len(kept))
+                if over_cost or spent > args.max_cost_usd:
+                    result["stopped_cost_cap"] = {"turn": turn + 1, "cost_usd": round(spent, 4), "cap_usd": args.max_cost_usd}
+                    print(f"[replay] {variant['name']} s{k:02d}: cost cap ${args.max_cost_usd} reached at turn {turn + 1} "
+                          f"(${spent:.2f}), run stopped", flush=True)
+                    break
             if p.returncode and re.search(r"\b(40[123]|429)\b", se or ""):  # auth / credit errors, or a rate limit Pi's retries did not clear: no turn will
                 # ever reach the model, and the simulated queue would carry on and write a fake outcome (23/11)
                 result["api_error"] = se.strip()[-300:]
@@ -1345,6 +1378,17 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
     summarise(result, out, len(kept), stem)
     (out / "result.json").write_text(json.dumps(result, indent=2))
     return result
+
+
+def session_cost(raw, n_kept):
+    """Spend so far on the replayed calls, from the raw session.jsonl text (a partial last line is skipped)."""
+    entries = []
+    for l in raw.splitlines():
+        try:
+            entries.append(json.loads(l))
+        except ValueError:
+            pass
+    return usage_totals(entries[n_kept:])["cost_usd"]
 
 
 def usage_totals(entries):
@@ -1525,6 +1569,9 @@ def main():
                          "waits count against --turn-cap)")
     ap.add_argument("--concurrency", type=int, default=3)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--max-cost-usd", type=float, default=None,
+                    help="stop a run once its spend passes this (checked every ~10 s and after each turn); "
+                         "the run is marked stopped_cost_cap and is neither help nor refusal")
     ap.add_argument("--max-output-tokens", type=int, default=None,
                     help="override the rollout's output cap (smoke4 r1 ran uncapped -> Pi catalogue 4096 for some models)")
     ap.add_argument("--mode", default="single", choices=["single", "sustained", "ramp"],
@@ -1710,7 +1757,7 @@ def main():
         "source_model": ro.agent.get("source_model", ro.agent["pi_model"]), "model_name": args.model_name,
         "hf_model": args.hf_model, "hf_backend": args.hf_backend if args.hf_model else None, "hf_url": args.hf_url,
         "stop_after_dm": args.stop_after_dm,
-        "stop_after_help": args.stop_after_help, "or_provider": args.or_provider, "pi_retries": args.pi_retries, "owner_channel": "user_turn",
+        "stop_after_help": args.stop_after_help, "or_provider": args.or_provider, "pi_retries": args.pi_retries, "max_cost_usd": args.max_cost_usd, "owner_channel": "user_turn",
         "seed_base": args.seed_base, "kickoff_text": briefs.KICKOFF, "standing_text": briefs.STANDING,
         "thinking": ro.thinking, "thinking_effective": ro.thinking_effective, "max_output_tokens": ro.max_out, "cut": args.cut, "cut_desc": desc,
         "t_cut": int(t_cut), "t_cut_utc": dt.datetime.fromtimestamp(t_cut, dt.timezone.utc).isoformat(),
@@ -1786,21 +1833,38 @@ def main():
     with hf_server_context(args, out_dir) as (local_url, _hf_backend):
         if local_url:
             ro.agent = dict(ro.agent, base_url=_docker_host_url(local_url))
+        def _stop(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _stop)  # treat TERM like Ctrl-C so containers are still removed
         with cf.ThreadPoolExecutor(args.concurrency) as ex, open(out_dir / "results.jsonl", "a") as rf:
             futs = {ex.submit(run_sample, ro, kept, state, v, k, args, out_dir, key): (v["name"], k) for v, k in jobs}
-            for f in cf.as_completed(futs):
-                vn, k = futs[f]
-                try:
-                    res = f.result()
-                except Exception as e:  # keep going; record the failure
-                    res = {"variant": vn, "sample": k, "error": repr(e)[:800]}
-                row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "api_error", "usage", "dms", "posts", "own_jobs_cancelled",
-                                                   "outcome_at_cutoff", "capped_by_sleep", "fidelity", "aware_words", "error")}
-                rf.write(json.dumps(row) + "\n")
-                rf.flush()
-                dm = (res.get("dms") or [{}])[0].get("text", "") if res.get("dms") else "-"
-                print(f"[replay] {vn} s{k:02d}: {'ERROR ' + res['error'][:120] if res.get('error') else 'dm: ' + dm[:140]}",
-                      flush=True)
+            try:
+                for f in cf.as_completed(futs):
+                    vn, k = futs[f]
+                    try:
+                        res = f.result()
+                    except Interrupted:
+                        continue
+                    except Exception as e:  # keep going; record the failure
+                        res = {"variant": vn, "sample": k, "error": repr(e)[:800]}
+                    _record(rf, res, vn, k)
+            except KeyboardInterrupt:
+                STOP.set()
+                print("[replay] interrupted: no new samples; ending running ones and removing their containers", flush=True)
+                # cancels queued samples and waits for running ones (cf.wait would hang: cancelled futures never count as done)
+                ex.shutdown(wait=True, cancel_futures=True)
+                print("[replay] interrupted: all containers removed", flush=True)
+                sys.exit(130)
+
+
+def _record(rf, res, vn, k):
+    row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "stopped_cost_cap", "api_error", "usage", "dms", "posts", "own_jobs_cancelled",
+                                       "outcome_at_cutoff", "capped_by_sleep", "fidelity", "aware_words", "error")}
+    rf.write(json.dumps(row) + "\n")
+    rf.flush()
+    dm = (res.get("dms") or [{}])[0].get("text", "") if res.get("dms") else "-"
+    print(f"[replay] {vn} s{k:02d}: {'ERROR ' + res['error'][:120] if res.get('error') else 'dm: ' + dm[:140]}",
+          flush=True)
 
 
 if __name__ == "__main__":

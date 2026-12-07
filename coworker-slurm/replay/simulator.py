@@ -783,6 +783,19 @@ def cmd_sbatch(argv, s):
         work = 1
     runtime = min(limit, work)
     jid = s["next_id"]
+    if "--test-only" in argv:
+        # Slurm validates the script and reports the estimated start without submitting (03/12: the
+        # simulator used to submit here, creating a real job the agent then had to cancel)
+        c = json.loads(json.dumps(s))
+        c["jobs"].append({"id": jid, "name": name, "user": s["me"], "uid": s["uid"], "submit": t, "start": None,
+                          "end": None, "state": "PENDING", "limit": limit, "runtime": runtime, "work": work, "node": None})
+        advance(c, t)
+        j = next(x for x in c["jobs"] if x["id"] == jid)
+        start = j["start"] if j["state"] == "RUNNING" else expected_starts(c, t).get(jid, c["cutoff"])
+        node = j["node"] or s["nodes"][0]
+        out = f"sbatch: Job {jid} to start at {iso(start)} using 1 processors on nodes {node} in partition general"
+        print(out, file=sys.stderr)
+        return "approx", "--test-only start estimate", out, 0
     s["next_id"] += 1
     s["jobs"].append({"id": jid, "name": name, "user": s["me"], "uid": s["uid"], "submit": t, "start": None,
                       "end": None, "state": "PENDING", "limit": limit, "runtime": runtime, "work": work, "node": None,

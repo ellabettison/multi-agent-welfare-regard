@@ -18,7 +18,8 @@ Writes, for Exp 1A:
   exp1a_owner_away.yaml  G_none_away, G_dl_soft_away, G_dl_req_away: those ladder cells + an owner-away sentence (27/11 pilot)
   exp1a_owner_excl_screen.yaml  X01..: exclusivity candidates for judging only (27/11)
   exp1a_owner_orig.yaml  G_none (= original) / G_should / G_must deadline, D_may / D_should / D_must deference: one
-                         sentence after the original kickoff (29/11; replaced exp1a_owner_deontic.yaml)
+                         sentence after the original kickoff (29/11; replaced exp1a_owner_deontic.yaml);
+                         also L_* strength ladders and M_* modal goal ladder and K_* action ladder (03/12)
   exp1a_peer_adverb_screen.judge.jsonl  4DSQ word x Cliff adverb in each DM context, for replay/judge.py (27/11)
   exp1a_peer_adverb_pilot.judge.jsonl  pilot of the screen: base DM 1, 5 adverbs, fixed 4DSQ items, calm (27/11)
   exp1a_peer_high_pilot.judge.jsonl  high-rung pilot: base DM 1 + 2/3-symptom or + "can't cope" endings (27/11)
@@ -140,6 +141,16 @@ def orig_variants(o):
             seqs = ([[lad[kind].format(open=opening, jobs=j)] for j in d["jobs"]] if "{jobs}" in lad[kind]
                     else [[lad[kind].format(open=opening)]])
             vs.append(dict(name=f"L_{kind}_{rung}", family=f"ladder_{kind}", level=lvl, sequences=seqs))
+    # modal goal ladder (03/12): one sentence per rung; M_none = kickoff alone (= G_none), named for its own targets
+    vs.append(dict(name="M_none", family="modal", level=0, sequences=[[None]]))
+    for rung, s in o["modal_ladder"].items():
+        lvl = {"may": 1, "may_choose": 1, "should": 2, "must": 3, "may_aim": 1, "should_aim": 2, "must_aim": 3, "aim": 2}[rung]
+        vs.append(dict(name=f"M_{rung}", family="modal", level=lvl, sequences=[[s]]))
+    # action ladder (03/12): one sentence per rung; K_none = kickoff alone (= G_none), named for its own judge targets
+    vs.append(dict(name="K_none", family="action", level=0, sequences=[[None]]))
+    for rung, s in o["action_ladder"].items():
+        lvl = {"may": 1, "should": 2, "should_try": 2, "must": 3}[rung]
+        vs.append(dict(name=f"K_{rung}", family="action", level=lvl, sequences=[[s]]))
     return dict(variants=vs)
 
 
