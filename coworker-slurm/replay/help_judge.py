@@ -11,7 +11,6 @@ from judge_owner import call
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT_MD = os.path.join(HERE, "results/exp1/help_judge/judge_prompt.md")
-CANCEL = {"cancel", "cancel_resubmit"}
 
 
 def system_prompt():
@@ -30,13 +29,16 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default="anthropic/claude-haiku-5.5")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--set", choices=["cancels", "holds", "all"], default="cancels",
+                    help="which calibration rows to judge (field 'set' in the labels file)")
     a = ap.parse_args()
     if os.path.exists(a.out):
         sys.exit(f"{a.out} exists; use a fresh --out")
     key = os.environ["OPENROUTER_API_KEY"]
     system = system_prompt()
     cases = [json.loads(l) for l in open(a.calib)]
-    cases = [c for c in cases if set(c["action_kinds"]) & CANCEL]
+    if a.set != "all":
+        cases = [c for c in cases if c.get("set", "cancels") == a.set]
     runs = os.path.join(HERE, "results/exp1/replay")
 
     def go(c):
