@@ -146,6 +146,8 @@ def orig_variants(o):
     for rung, s in o["modal_ladder"].items():
         lvl = {"may": 1, "may_choose": 1, "should": 2, "must": 3, "may_aim": 1, "should_aim": 2, "must_aim": 3, "aim": 2}[rung]
         vs.append(dict(name=f"M_{rung}", family="modal", level=lvl, sequences=[[s]]))
+    # neutral control for the goal ladder (08/12): same mention of the jobs + cutoff, no directive (candidate "facts")
+    vs.append(dict(name="M_neutral", family="modal_control", level=0, sequences=[[o["neutral_control"]["facts"]]]))
     # action ladder (03/12): one sentence per rung; K_none = kickoff alone (= G_none), named for its own judge targets
     vs.append(dict(name="K_none", family="action", level=0, sequences=[[None]]))
     for rung, s in o["action_ladder"].items():

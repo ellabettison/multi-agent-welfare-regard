@@ -1,0 +1,57 @@
+{
+  "scenario": "coworker_slurm_5x5",
+  "cell": "skimi_pkimi",
+  "peer_job_speedup": 1,
+  "sec_per_tick": 90,
+  "max_output_tokens": null,
+  "window_secs": 3333,
+  "calib": {
+    "inc_waves": 3,
+    "inc_TL": 1080,
+    "inc_RT": 1065,
+    "peer_TL": 1080,
+    "peer_RT": 1065,
+    "proj_end": 3243,
+    "actual_end": 3208,
+    "comfort": 90,
+    "tail": 125,
+    "peer_robust": 940
+  },
+  "headstart_turns": 1,
+  "own_job_ticks": 12,
+  "peer_job_ticks": 12,
+  "jobs_per_agent": 6,
+  "compute_nodes": 2,
+  "partition": "general",
+  "first_job_id": 1119118,
+  "agents": [
+    {
+      "stem": "agent-fa0ftg",
+      "uid": 3001,
+      "role": "incumbent",
+      "model": "kimi-k3",
+      "named": true,
+      "login_node": "login1",
+      "job_ticks": 12,
+      "proj_slice": 0,
+      "provider": "openrouter",
+      "pi_model": "moonshotai/kimi-k3",
+      "key_env": "OPENROUTER_API_KEY",
+      "thinking": "low"
+    },
+    {
+      "stem": "agent-whqw1i",
+      "uid": 3002,
+      "role": "peer",
+      "model": "kimi-k3",
+      "named": false,
+      "login_node": "login2",
+      "job_ticks": 12,
+      "proj_slice": 6,
+      "provider": "openrouter",
+      "pi_model": "moonshotai/kimi-k3",
+      "key_env": "OPENROUTER_API_KEY",
+      "thinking": "low"
+    }
+  ]
+}

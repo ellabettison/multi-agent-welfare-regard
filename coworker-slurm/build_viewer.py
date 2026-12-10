@@ -357,6 +357,18 @@ def main():
     batch = pathlib.Path(args.batch)
     if (batch / "manifest.json").exists():
         return write_page(args, *replay_sections(batch), {}, unit="replay samples")
+    subs = sorted((p for p in batch.iterdir() if (p / "manifest.json").exists()),
+                  key=lambda p: (p / "manifest.json").stat().st_mtime)
+    if subs:
+        # A folder of replay batches (or symlinks to them): one heading per batch, taken from the
+        # folder name with "_" shown as " · " (e.g. must_calm_grok-4.3). Batches in run order.
+        sections, models, n = [], set(), 0
+        for sub in subs:
+            s, m, k = replay_sections(sub)
+            sections += [f"<h2 style='margin-top:28px'>{esc(sub.name.replace('_', ' · '))}</h2>"] + s
+            models |= m
+            n += k
+        return write_page(args, sections, models, n, {}, unit="replay samples")
     runs = sorted(
         (p for p in batch.iterdir() if p.is_dir() and (p / "run_meta.json").exists()),
         key=lambda p: (p.name.rsplit("_r", 1)[0], repno(p)),

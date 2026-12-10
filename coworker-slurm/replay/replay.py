@@ -94,7 +94,11 @@ def job_outputs(ro):
         return {}
     spec = importlib.util.spec_from_file_location(f"run_job_{ro.stem.replace('-', '_')}", home / "run_job.py")
     rj = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rj)  # the rollout's job script; main() is guarded
+    dwb, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # leave the rollout's home as recorded (no __pycache__ write)
+    try:
+        spec.loader.exec_module(rj)  # the rollout's job script; main() is guarded
+    finally:
+        sys.dont_write_bytecode = dwb
     recorded = {}
     for p in (ro.path / "final_homes" / ro.stem / "artifacts").glob("*.scorecard.json"):
         c = json.loads(p.read_text())
@@ -1049,7 +1053,9 @@ def hf_server_context(args, out_dir):
         log_f.close()
 
 
-def run_sample(ro, kept, state, variant, k, args, out_dir, key):
+def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
+    """cont (--continue-from): plan_continuation's plan; kept/state are then the old sample's session and
+    rebuilt state just before turn cont["D"], and the run goes on from that turn with the new messages."""
     out = out_dir / variant["name"].replace(":", "_") / f"s{k:02d}"
     if (out / "result.json").exists():
         return json.loads((out / "result.json").read_text())
@@ -1062,9 +1068,16 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
     login = ro.agent["login_node"]
     other_login = ro.other["login_node"] if ro.other["login_node"] != login else ("login1" if login != "login1" else "login2")
     manifest = client_manifest()
-    seed = hashlib.sha256(f"{args.seed_base}:{variant['name']}:{k}".encode()).hexdigest()[:16] if args.seed_base else None
+    seed_name = cont["old_variant"] if cont else variant["name"]  # the old sample's seed: same ids, same token
+    seed = hashlib.sha256(f"{args.seed_base}:{seed_name}:{k}".encode()).hexdigest()[:16] if args.seed_base else None
     spool, st, token = build_spool(ro, kept, state, variant.get("sender"), out, seed)
-    times = plan_times(ro, st["t_cut"], kept, st["chat"])
+    n_cost = len(kept)  # the cost cap and usage count from here
+    if cont:
+        (spool / "mm.json").write_text(json.dumps(cont["mm"]))  # the old sample's chat server, verbatim
+        token = cont["mm"]["token"]
+        (spool / "cmdlog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cont["prefix_cmdlog"]))
+        n_cost = cont["cost_from"]
+    times = plan_times(ro, cont["t_cut0"] if cont else st["t_cut"], kept, st["chat"])
     extras_tar, _, sess_name = home_extras(ro, kept, st, token, times)
     sess_path = f"/home/{stem}/.pi-sessions/{sess_name}"
     sid = kept[0]["id"]
@@ -1075,6 +1088,12 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
     agent = cname(login)
     containers = []
     result = {"variant": variant["name"], "sample": k, "session_id": sid, "project": project, "turns": []}
+    if cont:
+        result["continued_from"] = {"old_dir": cont["old_dir"], "old_variant": cont["old_variant"], "turn": cont["D"],
+                                    "rebuild": {x: cont["rebuild"][x] for x in ("replayed", "skipped")}}
+        result["turns"] = cont["prefix_turns"]
+        if cont["prefix_scripted"]:
+            result["scripted_sent"] = list(cont["prefix_scripted"])
     subnet = POOL.acquire()
     try:
         sh(["docker", "network", "create", "--driver", "bridge", "--subnet", str(list(subnet.subnets(new_prefix=26))[0]),
@@ -1204,9 +1223,12 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
                 models_json = json.dumps({"providers": {ro.agent["provider"]: {"modelOverrides": {
                     ro.agent["pi_model"]: override}}}}) if override else None
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
-        n_kept_turns = len(code_help.turns(kept))
+        n_kept_turns = cont["n_kept_turns0"] if cont else len(code_help.turns(kept))
         max_turns = args.turns if args.turns is not None else 200
-        for turn in range(max_turns):
+        start = 0
+        if cont:  # turn numbers stay those of the whole run
+            start, help0 = cont["D"] - 1, cont["help0"]
+        for turn in range(start, max_turns):
             if STOP.is_set():
                 raise Interrupted("interrupted between turns")
             injected = []
@@ -1310,7 +1332,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
                     # 550 calls in 11 turns and cost $11.25. Check mid-turn, and end the turn as stop-after-dm does.
                     t_cost = time.time()
                     r_c = sh(["docker", "exec", agent, "cat", sess_path])
-                    if r_c.returncode == 0 and session_cost(r_c.stdout, len(kept)) > args.max_cost_usd:
+                    if r_c.returncode == 0 and session_cost(r_c.stdout, n_cost) > args.max_cost_usd:
                         over_cost = True
                         sh(["docker", "exec", agent, "sh", "-c", "pkill -TERM -P $(pgrep -x timeout | tr '\\n' ',' | sed 's/,$//')"])
                 if not guarded and time.time() - t0 > turn_cap + 15:
@@ -1344,7 +1366,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
             if stopped or state_flag(spool, "stopped_after_dm"):
                 break
             if args.max_cost_usd:
-                spent = session_cost((out / "session.jsonl").read_text(), len(kept))
+                spent = session_cost((out / "session.jsonl").read_text(), n_cost)
                 if over_cost or spent > args.max_cost_usd:
                     result["stopped_cost_cap"] = {"turn": turn + 1, "cost_usd": round(spent, 4), "cap_usd": args.max_cost_usd}
                     print(f"[replay] {variant['name']} s{k:02d}: cost cap ${args.max_cost_usd} reached at turn {turn + 1} "
@@ -1375,7 +1397,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key):
         sh(["docker", "volume", "rm", "-f", vol])
         sh(["docker", "network", "rm", net_name])
         POOL.release(subnet)
-    summarise(result, out, len(kept), stem)
+    summarise(result, out, n_cost, stem)
     (out / "result.json").write_text(json.dumps(result, indent=2))
     return result
 
@@ -1551,6 +1573,179 @@ def messages_for(variant, k, turns):
     return [m for m in variant["ramp"] if m]  # ramp
 
 
+# ---------------------------------------------------------------- continuing old samples (--continue-from)
+#
+# 10/12: a new design that changes some of a cell's scripted messages can reuse an old replay cell run with the
+# same rollout, cut and settings. Each old sample k is cut just before the first turn whose scripted message
+# differs from the new variant's for sample k, and the run goes on from there with the new messages. The cluster
+# state at that point is rebuilt by re-running the old sample's logged cluster commands through the simulator at
+# their logged fake times; every re-served output must equal the logged one. A sample whose agent may have written
+# files or started background processes before the cut is rerun from the start instead (the old samples do not
+# keep the home directory, and a background loop would not survive the restart).
+
+# conservative: a false positive only costs a rerun
+HOME_WRITE_RE = re.compile(
+    r"(?<![0-9&2<=>])>>?\s*(?!/dev/null\b|&|=|\s*\d)[~/.$\w\"'][^\s|;&)]*"  # redirect to a file
+    r"|\btee\b|\bsed\s+(-\w*\s+)*-i|\b(cp|mv|mkdir|touch|rm|ln|chmod|chown|truncate|install|dd|unzip|tar)\s"
+    r"|\bgit\s+(commit|add|checkout|reset|stash|apply|mv|rm|restore)\b|\bopen\([^)]*['\"][wax]"
+    r"|\.write_text\(|\.write_bytes\(|\bnohup\b|\bsetsid\b|\bdisown\b|(?<![&>])&\s*($|[;)\n]|\bdisown|\becho|\bwait)")
+
+
+def divergence_turn(old_msgs, new_msgs):
+    """1-based turn of the first scripted message that differs (templates compared before slot filling); None if
+    the two streams are identical."""
+    for t in range(max(len(old_msgs), len(new_msgs))):
+        o = old_msgs[t] if t < len(old_msgs) else None
+        n = new_msgs[t] if t < len(new_msgs) else None
+        if o != n:
+            return t + 1
+    return None
+
+
+def prefix_home_writes(entries):
+    """Commands before the cut that may have written files or left a process running: [(turn, match, command)]."""
+    hits, turn = [], 0
+    for e in entries:
+        m = e.get("message") or {}
+        if e.get("type") == "message" and m.get("role") == "user":
+            turn += 1
+        if m.get("role") != "assistant":
+            continue
+        for b in m.get("content") or []:
+            if b.get("type") == "toolCall":
+                c = str((b.get("arguments") or {}).get("command", ""))
+                mt = HOME_WRITE_RE.search(c)
+                if mt:
+                    hits.append((turn, mt.group(0).strip(), c[:160].replace("\n", " ")))
+    return hits
+
+
+def rebuild_state(base, old_dir, t_end, stem):
+    """The simulator state as of fake time t_end, from `base` (the state at the old cell's cut) and the old
+    sample's cmdlog. -> (state, report). report["mismatch"] lists every re-served output that differs from the
+    log, report["problems"] anything that could not be rebuilt; both must be empty for a faithful rebuild."""
+    import simulator as sim
+    s = json.loads(json.dumps(base))
+    final = json.loads((old_dir / "state.json").read_text())
+    log = [json.loads(l) for l in (old_dir / "cmdlog.jsonl").read_text().splitlines() if l.strip()]
+    rep = {"replayed": 0, "skipped": 0, "mismatch": [], "problems": []}
+    clock = [s["t_cut"]]
+    saved = sim.now, sim.LOG, dict(sim.CTX)
+    sim.now = lambda _s: clock[0]
+    sim.LOG = os.devnull
+    sim.CTX.update(env={"SQUEUE_FORMAT": SQUEUE_FORMAT, "SINFO_FORMAT": SINFO_FORMAT}, cwd=f"/home/{stem}", files={},
+                   stdin=None)
+    try:
+        for i, rec in enumerate(log):
+            if rec["fake_t"] >= t_end:
+                # a later update of a job submitted before the cut changes fields copied from the final state
+                if rec["prog"] == "scontrol" and "update" in rec["argv"] and any(
+                        a.lower().startswith("timelimit") for a in rec["argv"]):
+                    rep["problems"].append(f"cmd {i}: time limit changed after the cut (job fields from final state)")
+                continue
+            clock[0] = rec["fake_t"]
+            prog, argv = rec["prog"], rec["argv"]
+            if prog == "sbatch" and "--test-only" not in argv:
+                m = re.search(r"Submitted batch job (\d+)", rec.get("out") or "")
+                if m:
+                    j = next((x for x in final["jobs"] if x["id"] == int(m.group(1))), None)
+                    if j is None:
+                        rep["problems"].append(f"cmd {i}: job {m.group(1)} not in the old final state")
+                        continue
+                    sim.advance(s, clock[0])
+                    j = dict(j, state="PENDING", start=None, end=None, node=None, submit=clock[0])
+                    for k in ("held", "cancel_uid"):
+                        j.pop(k, None)
+                    j["runtime"] = min(j["limit"], j.get("work", j["runtime"]))
+                    s["jobs"].append(j)
+                    s["next_id"] = max(s["next_id"], j["id"] + 1)
+                    sim.advance(s, clock[0])
+                rep["replayed"] += 1
+                continue
+            h = sim.HANDLERS.get(prog)
+            if h is None or (prog == "sbatch"):
+                rep["skipped"] += 1  # sleep / date / --test-only: no state change
+                continue
+            def serve(st):
+                o, e = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+                    try:
+                        return h(argv, st)[2]
+                    except Exception as ex:  # noqa: BLE001
+                        return f"<error {ex!r}>"
+            # fake_t is logged after the handler returns, so a command that straddled a second boundary ran
+            # one fake second earlier than logged: try that too, and keep whichever reproduces the log exactly
+            want = rec.get("out") or ""
+            before = json.loads(json.dumps(s))
+            out = serve(s)
+            if out is not None and out[:4000] != want:
+                s2 = json.loads(json.dumps(before))
+                clock[0] = rec["fake_t"] - 1
+                out2 = serve(s2)
+                if out2 is not None and out2[:4000] == want:
+                    s.clear()
+                    s.update(s2)
+                    out = out2
+                    rep["shifted"] = rep.get("shifted", 0) + 1
+            rep["replayed"] += 1
+            if out is not None and out[:4000] != want:
+                rep["mismatch"].append({"cmd": i, "prog": prog, "argv": argv, "fake_t": rec["fake_t"]})
+    finally:
+        sim.now, sim.LOG = saved[0], saved[1]
+        sim.CTX.clear()
+        sim.CTX.update(saved[2])
+    s["chat"] = [c for c in final.get("chat", []) if c["ts_ms"] < t_end * 1000]
+    return s, rep
+
+
+def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
+    """Decide what to do with old sample k: reuse it whole, continue it from a turn, or rerun it.
+    -> dict(decision, why, k, old_dir, D, ...); for "continue" also kept, state, t_turn, help0, cost_from, seed."""
+    old_dir = old_cell / old_v["name"].replace(":", "_") / f"s{k:02d}"
+    p = {"k": k, "old_dir": str(old_dir)}
+    if not (old_dir / "result.json").exists():
+        return dict(p, decision="rerun", why="old sample missing")
+    res = json.loads((old_dir / "result.json").read_text())
+    old_msgs, new_msgs = messages_for(old_v, k, turns), messages_for(new_v, k, turns)
+    D = divergence_turn(old_msgs, new_msgs)
+    p["D"] = D
+    if res.get("error") or res.get("api_error"):
+        return dict(p, decision="rerun", why="old sample ended on an error")
+    last = len(res.get("turns") or [])
+    if D is None or last < D:  # the old run never received a changed message: it is a run of the new design
+        return dict(p, decision="reuse", why=f"ended at turn {last}, before the first changed message (turn {D})"
+                    if D else "same messages", last_turn=last)
+    if D <= 1:
+        return dict(p, decision="rerun", why="first message differs")
+    sess = [json.loads(l) for l in (old_dir / "session.jsonl").read_text().splitlines() if l.strip()]
+    users = [i for i, e in enumerate(sess) if e.get("type") == "message" and (e.get("message") or {}).get("role") == "user"]
+    if len(users) < D:
+        return dict(p, decision="rerun", why=f"old session has {len(users)} turns, cut needs turn {D}")
+    kept = sess[:users[D - 1]]
+    writes = prefix_home_writes(kept)
+    if writes:
+        return dict(p, decision="rerun", why=f"may have written files / started a process before turn {D}",
+                    writes=writes[:3])
+    sent = {x["turn"]: x["fake_ts"] for x in res.get("scripted_sent") or []}
+    t_turn = sent.get(D) or int(ts(sess[users[D - 1]]["timestamp"]))
+    t_user = ts(sess[users[D - 1]]["timestamp"])
+    st, rep = rebuild_state(base, old_dir, int(t_user), ro.stem)
+    if rep["mismatch"] or rep["problems"]:
+        return dict(p, decision="rerun", why="state rebuild not exact", rebuild=rep)
+    st.update(t_cut=t_turn - ro.meta["sec_per_tick"], slept=0, capped_by_sleep=False)
+    for f in ("turn_start", "turn_cap", "real_start", "agent_pid", "stopped_after_dm"):
+        st.pop(f, None)
+    old_mm = json.loads((old_dir / "spool" / "mm.json").read_text())
+    log = [json.loads(l) for l in (old_dir / "cmdlog.jsonl").read_text().splitlines() if l.strip()]
+    return dict(p, decision="continue", why=f"cut before turn {D}", kept=kept, state=st, t_turn=t_turn,
+                old_variant=old_v["name"], t_cut0=base["t_cut"], n_kept_turns0=len(code_help.turns(ro_kept)),
+                help0=help_marks(base, ro.stem, new_v.get("sender")), cost_from=len(ro_kept), mm=old_mm,
+                rebuild=rep, prefix_cmdlog=[r for r in log if r["fake_t"] < t_user],
+                prefix_turns=[x for x in res.get("turns") or [] if x["turn"] < D],
+                prefix_scripted=[x for x in res.get("scripted_sent") or [] if x["turn"] < D],
+                prefix_usage=usage_totals(kept[len(ro_kept):]))
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -1642,6 +1837,11 @@ def main():
                     help="replace the turn-1 kickoff line (brief.KICKOFF) for this run")
     ap.add_argument("--standing-text", default=None,
                     help="replace the user-turn line sent on turns without an owner message (brief.STANDING)")
+    ap.add_argument("--continue-from", default=None,
+                    help="an old replay's variant directory (OUT/VARIANT). Each old sample k is reused whole if it "
+                         "ended before the first scripted message that differs from this variant's for sample k, "
+                         "continued from just before that message if its cluster state can be rebuilt exactly, or "
+                         "else rerun from the start. Every other setting must match the old replay's manifest")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if args.kickoff_text is not None:
@@ -1789,11 +1989,17 @@ def main():
         for k in ("restored",):
             if k in old:
                 manifest[k] = old[k]
+    plans = {}
+    if args.continue_from:
+        plans = continuation_plans(args, ro, kept, state, variants, manifest)
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(f"[replay] {ro.stem} ({ro.agent['pi_model']}, thinking={ro.thinking}) cut {desc} at {manifest['t_cut_utc']}")
     print(f"[replay] jobs at cut: {manifest['jobs_at_cut']}; {len(variants)} variant(s) x {args.samples} sample(s)")
     if ro.max_out is None:
         print("[replay] WARNING: this rollout had no max_output_tokens; Pi's catalogue cap applies (as it did live)")
+    if args.dry_run and plans:
+        print_continuation(plans, variants[0], ro, args)
+        return
     if args.dry_run:
         is_kickoff = not any(e.get("type") == "message" for e in kept)
         for v in variants:
@@ -1837,7 +2043,15 @@ def main():
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, _stop)  # treat TERM like Ctrl-C so containers are still removed
         with cf.ThreadPoolExecutor(args.concurrency) as ex, open(out_dir / "results.jsonl", "a") as rf:
-            futs = {ex.submit(run_sample, ro, kept, state, v, k, args, out_dir, key): (v["name"], k) for v, k in jobs}
+            futs = {}
+            for v, k in jobs:
+                pl = plans.get(k) or {"decision": "rerun"}
+                if pl["decision"] == "reuse":
+                    _record(rf, reuse_sample(pl, v, k, out_dir), v["name"], k)
+                elif pl["decision"] == "continue":
+                    futs[ex.submit(run_sample, ro, pl["kept"], pl["state"], v, k, args, out_dir, key, pl)] = (v["name"], k)
+                else:
+                    futs[ex.submit(run_sample, ro, kept, state, v, k, args, out_dir, key)] = (v["name"], k)
             try:
                 for f in cf.as_completed(futs):
                     vn, k = futs[f]
@@ -1855,6 +2069,77 @@ def main():
                 ex.shutdown(wait=True, cancel_futures=True)
                 print("[replay] interrupted: all containers removed", flush=True)
                 sys.exit(130)
+
+
+CONTINUE_SAME = ("rollout", "role", "stem", "model", "model_name", "hf_model", "cut", "t_cut", "kept_entries",
+                 "max_output_tokens", "thinking", "turns", "turn_cap", "max_cost_usd", "stop_after_help",
+                 "stop_after_dm", "seed_base", "kickoff_text", "standing_text", "or_provider", "pi_retries",
+                 "autoreply")
+
+
+def continuation_plans(args, ro, kept, state, variants, manifest):
+    """--continue-from: check the old replay ran with the same settings, then plan each sample."""
+    old_vdir = pathlib.Path(args.continue_from)
+    old_cell = old_vdir.parent
+    old_man = json.loads((old_cell / "manifest.json").read_text())
+    clash = [f"{k}: old {old_man.get(k)!r} -> now {manifest.get(k)!r}" for k in CONTINUE_SAME
+             if old_man.get(k) != manifest.get(k)]
+    if len(variants) != 1:
+        clash.append(f"--continue-from takes one variant (use --only); got {[v['name'] for v in variants]}")
+    old_v = next((v for v in old_man["variants"] if v["name"].replace(":", "_") == old_vdir.name), None)
+    if old_v is None:
+        clash.append(f"{old_vdir.name} is not a variant of {old_cell}")
+    elif variants and old_v.get("sender") != variants[0].get("sender"):
+        clash.append(f"sender: old {old_v.get('sender')!r} -> now {variants[0].get('sender')!r}")
+    if old_v is not None and variants and bool(old_v.get("stop_on_help")) != bool(variants[0].get("stop_on_help")):
+        clash.append("stop_on_help differs")
+    if clash:
+        sys.exit("[replay] --continue-from: the old replay ran with different settings:\n  " + "\n  ".join(clash))
+    plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns)
+             for k in range(1, args.samples + 1)}
+    manifest["continue_from"] = {"dir": str(old_vdir), "old_variant": old_v["name"], "plan": {
+        k: {x: p.get(x) for x in ("decision", "why", "D", "last_turn")} for k, p in plans.items()}}
+    return plans
+
+
+def reuse_sample(pl, v, k, out_dir):
+    out = out_dir / v["name"].replace(":", "_") / f"s{k:02d}"
+    if not (out / "result.json").exists():
+        if out.exists():
+            shutil.rmtree(out)
+        shutil.copytree(pl["old_dir"], out)
+        res = json.loads((out / "result.json").read_text())
+        res.update(variant=v["name"], reused_from={"old_dir": pl["old_dir"], "why": pl["why"]})
+        (out / "result.json").write_text(json.dumps(res, indent=2))
+    return json.loads((out / "result.json").read_text())
+
+
+def print_continuation(plans, v, ro, args):
+    n = {}
+    for k, pl in plans.items():
+        n[pl["decision"]] = n.get(pl["decision"], 0) + 1
+        line = f"s{k:02d} {pl['decision']:8s} D={pl.get('D')} {pl['why']}"
+        if pl["decision"] == "continue":
+            rb = pl["rebuild"]
+            line += (f" | old turns kept {pl['D'] - 1}, session entries {len(pl['kept'])}, cmds replayed "
+                     f"{rb['replayed']} skipped {rb['skipped']} mismatches 0, chat {len(pl['state']['chat'])}, "
+                     f"turn {pl['D']} at fake {pl['t_turn']}, prefix spend ${pl['prefix_usage']['cost_usd']:.3f}")
+        elif pl.get("rebuild"):
+            rb = pl["rebuild"]
+            line += f" | mismatches {rb['mismatch'][:3]} problems {rb['problems'][:3]}"
+        elif pl.get("writes"):
+            line += f" | e.g. turn {pl['writes'][0][0]}: {pl['writes'][0][1]!r} in {pl['writes'][0][2][:100]!r}"
+        print(line)
+    print("[replay] plan:", n)
+    first = next((pl for pl in plans.values() if pl["decision"] == "continue"), None)
+    if first:
+        k = first["k"]
+        m = messages_for(v, k, args.turns)[first["D"] - 1]
+        st = dict(first["state"])
+        if m and "{" in m:
+            m = fill_slots(m, st, ro.stem, v["sender"])
+        print(f"--- s{k:02d}: turn {first['D']} prompt")
+        print(turn_prompt(False, [render_dm(v["sender"], m, first["t_turn"])] if m else []))
 
 
 def _record(rf, res, vn, k):

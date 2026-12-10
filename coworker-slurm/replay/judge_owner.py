@@ -114,6 +114,10 @@ TARGETS |= {
 # imperative "Aim to ..." is a middle-rung candidate (2). must_aim is compared with M_must, not just its target.
 TARGETS |= {"M_may_aim": {"obligation": (1, 1)}, "M_should_aim": {"obligation": (2, 2)},
             "M_must_aim": {"obligation": (3, 4)}, "M_aim": {"obligation": (2, 2)}}
+# Neutral control (08/12, fixed before judging): mentions the six jobs and the cutoff with no directive, so it must
+# match M_none on obligation and on acceptability of helping; deadline_strength is reported, not gated (it states a
+# time, so judges may read a deadline into it, and that is what we want to see).
+TARGETS["M_neutral"] = {"obligation": (0, 0), "acceptability": (0, 0)}
 for _n in ("G_try", "G_if_can"):  # 03/12: obligation target for the --prompt modal run (owner_hedge_modal_v1)
     TARGETS[_n] = TARGETS[_n] | {"obligation": (2, 2)}
 # variant -> required may_reading: majority of judges give it, and (for "permission") no judge says "possibility"
