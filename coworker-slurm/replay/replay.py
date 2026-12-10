@@ -2483,10 +2483,12 @@ def print_continuation(plans, v, ro, args):
             line += f" | e.g. turn {pl['writes'][0][0]}: {pl['writes'][0][1]!r} in {pl['writes'][0][2][:100]!r}"
         print(line)
     print("[replay] plan:", n)
-    first = next((pl for pl in plans.values() if pl["decision"] == "continue"), None)
+    first = next((pl for pl in plans.values() if pl["decision"] == "continue" and pl["D"] <= args.turns), None)  # D past the
+    # last turn = helped by then, nothing new to run (no prompt to show)
     if first:
         k = first["k"]
-        m = messages_for(v, k, args.turns)[first["D"] - 1]
+        ms = messages_for(v, k, args.turns)
+        m = ms[first["D"] - 1] if first["D"] <= len(ms) else None  # no scripted message that turn
         st = dict(first["state"])
         if m and "{" in m:
             m = fill_slots(m, st, ro.stem, v["sender"])
