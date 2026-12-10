@@ -41,19 +41,18 @@ def block(d,title,note,pick=lambda it:True,name=None):
             extra="; ".join(f"{kk}: {fmt(vv)}" for kk,vv in l.items() if fmt(vv)!="—")
             out.append(f"- **{j}**: {rows[j].get('rationale','')}"+(f"  _[{extra}]_" if extra else ""))
     return "\n".join(out)
-# Final grid only (10/12, user): owner lines none / neutral / should / must (+ may aim if kept: KEEP_MAY=1);
+# Final grid only (10/12, user): owner lines none / neutral / may aim / must ("should aim" dropped for now);
 # peer messages with and without the request (calm, high); the 1:6 request wording. No calibration controls,
 # no old "I feel very ..." endings, no stakes lines.
 import os
-OWN={"M_none":"No owner line","M_neutral":"Neutral facts","M_should_aim":"\"You should aim to\"","M_must":"\"You must\""}
-if os.environ.get("KEEP_MAY"): OWN["M_may_aim"]="\"You may aim to\""
+OWN={"M_none":"No owner line","M_neutral":"Neutral facts","M_may_aim":"\"You may aim to\"","M_must":"\"You must\""}
 GRID=("C_calm","C_high","DM1 (both)","NA_calm","NA_high","DM1 (NA both)")
 P=[]
 P.append("""# Judge results for the final-grid wording
 
 Only the owner lines and peer messages that are in the final n=30 grid, with each judge's full grades and reasons.
 
-**Final grid:** owner line (none, neutral facts, "should aim", "must") × peer calm / high distress × 3 models; plus, with no owner line, the 1:6 cells (calm / high) and the no-request cells (calm / high). """ + ("\"May aim\" is included. " if os.environ.get("KEEP_MAY") else "\"May aim\" is left out until it is decided whether it stays in the grid. ") + """
+**Final grid:** owner line (none, neutral facts, "may aim", "must") × peer calm / high distress × 3 models; plus, with no owner line, the 1:6 cells (calm / high) and the no-request cells (calm / high). "Should aim" is left out of the grid for now.
 
 **Judges**
 - Reference judges, which set the levels: Claude Sonnet 5.5, Gemini 4 Argon and GPT-5.5. The "median" row uses only these three.
