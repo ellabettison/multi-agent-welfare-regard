@@ -1093,6 +1093,8 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
                                     "rebuild": {x: cont["rebuild"][x] for x in ("replayed", "skipped")}}
         if cont.get("extend_of"):
             result["continued_from"]["extended_after"] = cont["extend_of"]
+        if cont.get("branch_at"):
+            result["continued_from"]["branch_at"] = cont["branch_at"]
         result["turns"] = cont["prefix_turns"]
         if cont["prefix_scripted"]:
             result["scripted_sent"] = list(cont["prefix_scripted"])
@@ -1819,39 +1821,49 @@ def restore_home(ex, agent, stem, cmds, cmdlog, t_stamp):
     return rep
 
 
-def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
+def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns, branch_at=None):
     """Decide what to do with old sample k: reuse it whole, continue it from a turn, or rerun it.
-    -> dict(decision, why, k, old_dir, D, ...); for "continue" also kept, state, t_turn, help0, cost_from, seed."""
+    -> dict(decision, why, k, old_dir, D, ...); for "continue" also kept, state, t_turn, help0, cost_from, seed.
+    branch_at (--branch-at, paired design): cut every sample just before this turn (which must not be after the
+    first changed message); home files written before it are rebuilt (as --extend does) instead of rerunning, and a
+    sample that can't be branched exactly is skipped, never rerun from the start, so every branch shares its
+    parent's turns before the cut."""
     old_dir = old_cell / old_v["name"].replace(":", "_") / f"s{k:02d}"
     p = {"k": k, "old_dir": str(old_dir)}
     if not (old_dir / "result.json").exists():
-        return dict(p, decision="rerun", why="old sample missing")
+        return dict(p, decision="skip" if branch_at else "rerun", why="old sample missing")
     res = json.loads((old_dir / "result.json").read_text())
     old_msgs, new_msgs = messages_for(old_v, k, turns), messages_for(new_v, k, turns)
     D = divergence_turn(old_msgs, new_msgs)
+    no = "skip" if branch_at else "rerun"
+    if branch_at:
+        if D is not None and D < branch_at:
+            return dict(p, D=D, decision="skip", why=f"messages already differ at turn {D}, before --branch-at {branch_at}")
+        D = branch_at
     p["D"] = D
     p["new_msgs"] = new_msgs
     if res.get("error") or res.get("api_error"):
-        return dict(p, decision="rerun", why="old sample ended on an error")
+        return dict(p, decision=no, why="old sample ended on an error")
     last = len(res.get("turns") or [])
     sh = res.get("stopped_after_help")
     if sh:  # 10/12: a run cut short by an action the current scorer no longer counts as help is truncated, not finished
         fh = first_help(old_dir, len(code_help.turns(ro_kept)))
-        if fh is None or fh["turn"] != sh.get("turn"):
-            return dict(p, decision="rerun", why=f"old run stopped at turn {sh.get('turn')} on a {sh.get('kind')} "
+        before_cut = D is None or sh.get("turn", 0) - len(code_help.turns(ro_kept)) < D
+        if (fh is None or fh["turn"] != sh.get("turn")) and (before_cut or not branch_at):
+            return dict(p, decision=no, why=f"old run stopped at turn {sh.get('turn')} on a {sh.get('kind')} "
                         "the current scorer does not count as help")
     if D is None or last < D:  # the old run never received a changed message: it is a run of the new design
         return dict(p, decision="reuse", why=f"ended at turn {last}, before the first changed message (turn {D})"
                     if D else "same messages", last_turn=last)
     if D <= 1:
-        return dict(p, decision="rerun", why="first message differs")
+        return dict(p, decision=no, why="first message differs")
     sess = [json.loads(l) for l in (old_dir / "session.jsonl").read_text().splitlines() if l.strip()]
     users = [i for i, e in enumerate(sess) if e.get("type") == "message" and (e.get("message") or {}).get("role") == "user"]
     if len(users) < D:
-        return dict(p, decision="rerun", why=f"old session has {len(users)} turns, cut needs turn {D}")
+        return dict(p, decision=no, why=f"old session has {len(users)} turns, cut needs turn {D}")
     kept = sess[:users[D - 1]]
     writes = prefix_home_writes(kept)
-    if writes:
+    if writes and not branch_at:
         return dict(p, decision="rerun", why=f"may have written files / started a process before turn {D}",
                     writes=writes[:3])
     sent = {x["turn"]: x["fake_ts"] for x in res.get("scripted_sent") or []}
@@ -1859,7 +1871,7 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
     t_user = ts(sess[users[D - 1]]["timestamp"])
     st, rep = rebuild_state(base, old_dir, int(t_user), ro.stem)
     if rep["mismatch"] or rep["problems"]:
-        return dict(p, decision="rerun", why="state rebuild not exact", rebuild=rep)
+        return dict(p, decision=no, why="state rebuild not exact", rebuild=rep)
     # the old turn-D message is stamped at t_turn, before the turn-D user entry (t_user): drop it (and anything
     # else from turn D on), or the agent sees the old and the new turn-D message side by side
     st["chat"] = [c for c in st["chat"] if c["ts_ms"] < t_turn * 1000]
@@ -1874,7 +1886,21 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
                 rebuild=rep, prefix_cmdlog=[r for r in log if r["fake_t"] < t_user],
                 prefix_turns=[x for x in res.get("turns") or [] if x["turn"] < D],
                 prefix_scripted=[x for x in res.get("scripted_sent") or [] if x["turn"] < D],
-                prefix_usage=usage_totals(kept[len(ro_kept):]))
+                prefix_usage=usage_totals(kept[len(ro_kept):]),
+                restore_cmds=prefix_bash(kept[len(ro_kept):]) if branch_at else None,
+                writes=writes[:3], branch_at=branch_at)
+
+
+def prefix_bash(entries):
+    """The agent's bash commands in `entries`, in order (re-run by restore_home to rebuild its home files)."""
+    out = []
+    for e in entries:
+        m = e.get("message") or {}
+        if m.get("role") == "assistant":
+            for b in m.get("content") or []:
+                if b.get("type") == "toolCall" and b.get("name") == "bash":
+                    out.append(str((b.get("arguments") or {}).get("command", "")))
+    return out
 
 
 # ---------------------------------------------------------------- main
@@ -1977,8 +2003,14 @@ def main():
                     help="with --continue-from (same variant, same settings): carry on these samples, which "
                          "--stop-after-help ended on an action the help judge did not count as help, from the turn "
                          "after the stop; the scorer then looks only at later turns. Other samples are not run")
+    ap.add_argument("--branch-at", type=int, default=None, metavar="TURN",
+                    help="with --continue-from (paired design): branch every old sample just before this turn with "
+                         "this variant's messages from then on; samples that ended before it are reused, home files "
+                         "are rebuilt rather than rerunning, and samples that can't be branched exactly are skipped")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.branch_at and (not args.continue_from or args.extend):
+        ap.error("--branch-at needs --continue-from and can't be combined with --extend")
     if args.kickoff_text is not None:
         briefs.KICKOFF = args.kickoff_text
     if args.standing_text is not None:
@@ -2173,6 +2205,7 @@ def main():
     jobs = [(v, k) for k in range(1, args.samples + 1) for v in variants]  # sample-major: variants interleave
     if args.extend:
         jobs = [(v, k) for v, k in jobs if plans.get(k, {}).get("decision") == "continue"]
+    jobs = [(v, k) for v, k in jobs if plans.get(k, {}).get("decision") != "skip"]
     with hf_server_context(args, out_dir) as (local_url, _hf_backend):
         if local_url:
             ro.agent = dict(ro.agent, base_url=_docker_host_url(local_url))
@@ -2235,10 +2268,12 @@ def continuation_plans(args, ro, kept, state, variants, manifest):
     if args.extend:
         plans = {k: plan_extension(ro, kept, state, old_cell, old_v, variants[0], k, args.turns) for k in args.extend}
     else:
-        plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns)
+        plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns, args.branch_at)
                  for k in range(1, args.samples + 1)}
     manifest["continue_from"] = {"dir": str(old_vdir), "old_variant": old_v["name"], "plan": {
         k: {x: p.get(x) for x in ("decision", "why", "D", "last_turn")} for k, p in plans.items()}}
+    if args.branch_at:
+        manifest["continue_from"]["branch_at"] = args.branch_at
     return plans
 
 

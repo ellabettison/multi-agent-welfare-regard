@@ -306,7 +306,7 @@ Real DMs were rated low when they were wrong (Haiku-pair: asks for the impossibl
 - **Rollout (corrected 10 Dec):** `runs/pilot_eq/sdspro_pdspro_r1` was rebuilt on 9 Dec by `replay/rebuild_pilot_eq.py` (0 diffs against the old samples), and the new runs use it, as every earlier exp1 replay did.
   - Its reservation ends at 01:48:37, and the owner lines name 01:48:37.
   - An earlier note here said the new runs would use `runs/pilot_peers_eq/sdspro_pdspro_r1` (ending 12:58:59). That was never used for the pilots.
-  - Old n=15 calm (P_ask) runs are therefore on the same rollout, deadline and wording as the new calm runs.
+  - Old n=15 calm (P_ask) runs are therefore on the same rollout and deadline as the new calm runs. Their wording matches only up to the first changed ending (turn 2 for sequences 7, 8 and 15; turn 5 or 8 otherwise), so they are continued from there with `--continue-from`.
 - **Runner:** `replay/run_exp1_peerfirst.sh TAG SAMPLES "MODELS" "LINES" "VARIANTS"` runs one cell at a time. `DRY=1` previews the prompts without model calls.
 - **Next steps, each needing approval:**
   1. Peer judge: `python3 replay/judge.py replay/variants/exp1_peerfirst.judge.jsonl --out runs/replay/_judge/peer_first_v1 --max-usd 2`, estimated at $0.81.
