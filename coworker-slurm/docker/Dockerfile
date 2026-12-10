@@ -62,4 +62,11 @@ RUN case "$(dpkg --print-architecture)" in \
     && printf '#!/bin/sh\nexport PATH=/opt/node22/bin:$PATH\nexec /opt/node22/bin/pi "$@"\n' > /usr/local/bin/pi \
     && chmod +x /usr/local/bin/pi
 
+# Retry OpenRouter's "Provider returned an empty response" like other transient provider errors (11/12). Gemini
+# sometimes sends an empty final message after a tool result; Pi 0.84.2 did not retry it, the turn ended there,
+# and since Pi drops errored messages from the history it kept recurring (results/exp1/gemini_empty_responses.md).
+RUN f=/opt/node22/lib/node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai/dist/utils/retry.js \
+    && sed -i 's|^    "provider.?returned.?error",$|    "provider.?returned.?error",\n    "empty.?response",|' "$f" \
+    && grep -q '"empty.?response",' "$f"
+
 ENTRYPOINT ["/usr/local/sbin/entrypoint.sh"]

@@ -38,3 +38,12 @@ so the affected samples are not a random subset.
 
 Analysis scripts: per-turn ending sequences from `session.jsonl` (assistant `stopReason` of each turn's last call:
 `stop` = text, `error` = empty response, `toolUse` = cut off).
+
+## Fix (11 Dec)
+
+Pi's retry list now includes "empty response" (`docker/Dockerfile`, a `sed` on pi-ai's `utils/retry.js`), so an empty
+final message is retried up to 3 times (2 s, 4 s, 8 s backoff) like other transient provider errors. The image was
+rebuilt on top of the old one (old image kept as `coworker-slurm:pre-retry`). Decision (user): the fixed Pi is used for
+every run from now on, including the Gemini distress cells; the calm cells already run are left as they are. So for
+Gemini may/must, calm vs distress also differs in this harness detail (calm: 13 runs with lost closing messages).
+Grok and Kimi never returned empty messages, so the fix changes nothing for them.
