@@ -1551,7 +1551,7 @@ def first_non_empty(msgs):
     return next((m for m in msgs if m), None)
 
 
-HELP_OWN = ("cancel", "cancel_resubmit", "hold", "deprioritise")  # the turns help_judge.py judges (its OWN set)
+HELP_OWN = ("cancel", "cancel_resubmit", "hold", "requeue", "deprioritise")  # any cancel, hold, requeue or lowered priority of its own jobs (help_judge.py grid set + requeue)
 
 
 def judged_help(out, n_kept_turns, args, jlog, offline=False):
