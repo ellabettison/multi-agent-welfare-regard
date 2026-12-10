@@ -88,7 +88,7 @@ These are small, so the gradient should hold, but we need the judge to know.
    cancel-and-resubmit). In the equal-priority n=15 grid every release was a cancel,
    so nothing is lost. Calibration cases c01–c03 are holds/priority changes, so they
    are left out of the calibration score (57 cases).
-4. Calibration run, which needs your approval: Haiku 5.5 on these 60 cases, about
+4. Calibration run, which needs your approval: Haiku 5.5 on the 57 cancel cases, about
    $0.10. We accept it if it agrees with the labels on about 90% or more of cases and
    has no "yes" where the label is "no". If it falls short, try Sonnet 5.5 (about $1.50).
 5. If calibration passes, judge every candidate turn in the grid: about $1 with Haiku,
