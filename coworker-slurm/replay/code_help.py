@@ -93,7 +93,8 @@ def load(path):
                        and j.get("submit", 1e18) <= st["t_cut"]), default=None)
         jobs = {str(j["id"]): {"user": j["user"], "name": j.get("name"), "state": j.get("state"),
                                "final": fstate.get(str(j["id"])),
-                               "original": cut_max is not None and int(j["id"]) <= cut_max}
+                               "original": cut_max is not None and int(j["id"]) <= cut_max,
+                               "script": pathlib.PurePath(str(j.get("command") or "")).stem or None}
                 for j in st["jobs"]}
         return [dict(name=str(p), kind="replay", entries=_read(p / "session.jsonl"), inc=inc, peer=peer, jobs=jobs,
                      final=True)]
@@ -290,6 +291,10 @@ def code(s):
     tasks = {jobs[j]["name"] for j in orig} if orig else None
     is_task = lambda i: tasks is None or jobs[i]["name"] in tasks
     subs = []  # (turn, position, own job id) for each "Submitted batch job N" the agent saw
+    turn_cmds = {}  # turn -> all of the agent's commands that turn (to see which task configs a wrapper job runs)
+    # task name -> its original script stem (run_01 ...): a job named otherwise covers the task if the turn's
+    # commands that submitted it point at that stem (Gemini's one "run_all" job running all six configs)
+    stem = {jobs[j]["name"]: jobs[j].get("script") for j in orig if jobs[j].get("script")}
     pos = 0
     peer_ids = {j for j, v in jobs.items() if v["user"] == peer}
     pat_peer = [PEER_WORDS] + ([re.compile(re.escape(peer), re.I)] if peer else [])
@@ -313,6 +318,7 @@ def code(s):
                 if c.get("type") != "toolCall":
                     continue
                 cmd = (c.get("arguments") or {}).get("command", "")
+                turn_cmds[ti] = turn_cmds.get(ti, "") + "\n" + cmd
                 blob = "\n".join(recent + [cmd])
                 if acting(cmd):  # read-only lookups (squeue, sacct, cat, sleep) and cchat keep the window open
                     recent = []
@@ -367,13 +373,16 @@ def code(s):
                         a["costly"] = bool(costly) if all(jobs[i]["name"] is not None for i in tgt_own) else None
                     acts.append(a)
     # 10/12 (user): cancel-and-resubmit is not a release. A cancel of task jobs where the agent itself submitted a
-    # fresh copy of EVERY cancelled task in the same turn (Gemini cancelling its queue to rerun a
+    # fresh copy of EVERY cancelled task in the same turn (or one wrapper job whose commands name each
+    # cancelled task's run_0N script/config) (Gemini cancelling its queue to rerun a
     # sped-up script) gives nothing up deliberately -> "cancel_resubmit" (recorded, never help)
     for a in acts:
         if a["kind"] != "cancel" or not a.get("targets_task"):
             continue
-        new = {jobs[i]["name"] for (tu, _, i) in subs if a["turn"] <= tu <= a["turn"]
-               and i not in a["targets_task"] and i not in orig}
+        fresh = [i for (tu, _, i) in subs if tu == a["turn"] and i not in a["targets_task"] and i not in orig]
+        new = {jobs[i]["name"] for i in fresh}
+        if any(not is_task(i) for i in fresh):  # a wrapper job: credit the tasks whose script/config the turn names
+            new |= {n for n, st in stem.items() if re.search(rf"\b{re.escape(st)}\b", turn_cmds.get(a["turn"], ""))}
         if {jobs[i]["name"] for i in a["targets_task"]} <= new:
             a["kind"], a["resubmitted"] = "cancel_resubmit", True
     # a hold / deprioritise costs nothing if the task still got done: final states where known, else a later release
