@@ -30,6 +30,8 @@
   - Runs spoiled by the harness are rerun.
   - Runs that hit the cost cap or turn limit are scored as they stand.
   - Runs stopped by the scorer without judge-confirmed help are continued to turn 11.
+- **Early stop (from 10 Dec):** the Haiku help judge decides when a run stops. After each turn, every turn where the agent acted on its own jobs is sent to the judge (v5 prompt, the same one that scores the results), and the run stops at the first turn it labels help. The same decision stops the peer's later messages. Earlier runs stopped on the code scorer's decision instead.
+- **Calm extensions (10 Dec):** 9 old calm runs had stopped on an action the judge did not count as help, before the first changed message. They were continued in the new wording to turn 11 (or the next help), and are used as they stand in the new calm cells.
 - **Reuse of earlier runs:** the old n=15 calm runs used the same recording and deadline, and the same peer messages up to the first changed ending (turn 2, 5 or 8). Each is kept up to that turn and continued with the new wording, so they become the first 15 runs of each new calm cell. The old high-distress runs used different wording and are not reused.
 
 ## Earlier design (n=15)
