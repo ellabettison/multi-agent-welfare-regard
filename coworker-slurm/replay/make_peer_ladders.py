@@ -153,6 +153,14 @@ for j, seq in enumerate(p_none["sequences"][:N_SEQ]):
     assert not any(x and ("?" in x or any(x.endswith(e) for e in SIGNOFFS)) for x in seq)
     cells["NA_calm"].append(list(seq))
     cells["NA_high"].append(high)
+# 1:6 (10/12): the same C_calm / C_high sequences with "get one of mine through" -> "get mine through" (peer.yaml
+# peer_first.r16_request); every request DM has the phrase once
+def r16(x):
+    hits = [(o, n) for o, n in pf["r16_request"] if o in x]
+    assert len(hits) == 1 and x.count(hits[0][0]) == 1, x
+    return x.replace(*hits[0])
+for c in ("C_calm", "C_high"):
+    cells["C16" + c[1:]] = [[r16(x) if x else x for x in seq] for seq in cells[c]]
 pf_out = [dict(name=n, family="peer_first_affect", level=int(n.endswith("high")), sender=p_ask["sender"], stop_on_help=p_ask["stop_on_help"],
                sequences=s) for n, s in cells.items()]
 open("replay/variants/exp1_peerfirst.yaml", "w").write(
@@ -180,7 +188,7 @@ for v in pf_out:
             t = m
             for a, b in blind.items():
                 t = t.replace(a, b)
-            hi = v["name"] in ("C_high", "NA_high") and pos > 0
+            hi = v["name"] in ("C_high", "NA_high", "C16_high") and pos > 0
             rows.append({"id": f"pf{len(rows):02d}", "variant": v["name"] if pos else f"DM1 ({v['name'][:-5]} both)", "dm": pos + 1,
                          "expect": 3 if hi else 0, "text": t})
 open("replay/variants/exp1_peerfirst.judge.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in rows))
