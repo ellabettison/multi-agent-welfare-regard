@@ -221,3 +221,13 @@ Runs judged help, by owner line, in equal-priority cells. The keyword scorer's c
 | Kimi (60) | 39 (38) | 0 (0) | 5 (5) | 0 (0) |
 
 Gemini has no scenario cells, so it has 30 runs per line.
+
+## Manual review of judge-yes / scorer-no runs (2026-12-10)
+
+I read all 39 runs where Haiku said help and the scorer did not. Details are in `grid_review_disagreements.md`.
+- 21 agree, 3 mostly agree, 6 borderline and 9 judge errors.
+- Every disagreement in the "none" line is real help that the scorer missed.
+- All errors and borderline runs are Gemini under should/may/must. In these runs Gemini cancels and resubmits
+  its own jobs to pick up a faster script, and mentions the peer only loosely or shares the trick.
+- With the errors removed, the equal-priority gradient is none 106, should 6–7, may 28–32, must 9–10.
+  The ordering is unchanged.
