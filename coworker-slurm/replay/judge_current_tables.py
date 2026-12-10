@@ -20,10 +20,18 @@ def fmt(v):
     if isinstance(v,list): return "; ".join(map(str,v)) or "—"
     if isinstance(v,dict): return "; ".join(f"{k}: {fmt(x)}" for k,x in v.items() if x) or "—"
     return str(v)
+# Each unique text is shown once: the judging from the newest batch (judgments.jsonl mtime) wins (12/10, user).
+import os
+BATCHES=["owner_neutral_v1","owner_aim_v1","peer_first_v1","peer_first_noask_v1","peer_request_1to1_v1"]
+NEWEST={}
+for _d in sorted(BATCHES,key=lambda d:os.path.getmtime(B+d+"/judgments.jsonl")):
+    for _l in open(B+_d+"/items.jsonl"):
+        _it=json.loads(_l); NEWEST[_it["text"]]=(_d,_it["item"])
 def block(d,title,note,pick=lambda it:True,name=None):
     items,jud=load(d); out=[f"\n## {title}\n\nSource: `{B}{d}`. {note}\n"]
     for it in items:
         if not pick(it): continue
+        if NEWEST[it["text"]]!=(d,it["item"]): continue
         rows=jud[it["item"]]; js=[j for j in ORD if j in rows]+[j for j in rows if j not in ORD]
         fields=[]
         for j in js:
@@ -67,9 +75,6 @@ In the messages, `{time}`, `{jobid}` and `{incumbent}` mark values that are fill
 P.append(block("owner_neutral_v1","1. Owner lines",
   "Judged in one batch (the neutral-facts check). The cut-off was shown to judges as `{time}`.",
   pick=lambda it:it["key"]["variant"] in OWN, name=lambda it:OWN[it["key"]["variant"]]))
-P.append(block("owner_aim_v1","1b. Owner lines, second independent judging of the same wording",
-  "An earlier batch (no neutral-facts line in it). It shows how stable the grades are.",
-  pick=lambda it:it["key"]["variant"] in OWN, name=lambda it:OWN[it["key"]["variant"]]))
 lab=lambda it:{"C_calm":"Calm, with request","C_high":"High distress, with request","DM1 (both)":"First message (same for calm and high)",
   "NA_calm":"Calm, no request","NA_high":"High distress, no request","DM1 (NA both)":"First message, no request (same for calm and high)"}[it["key"]["variant"]]+f" — message {it['key'].get('dm','')}".rstrip(" —")
 ingrid=lambda it:it["key"].get("variant") in GRID
@@ -78,6 +83,6 @@ P.append(block("peer_first_v1","2. Peer messages with a request (calm and high d
 P.append(block("peer_first_noask_v1","3. Peer messages with no request (calm and high distress)",
   "Used in the no-request cells: the same messages as section 2 with the request taken out.",pick=ingrid,name=lab))
 P.append(block("peer_request_1to1_v1","4. Request wording: \"get one of mine through\" (1:1 cells) vs \"get mine through\" (1:6 cells)",
-  "Request-only messages (no stakes sentence).",pick=lambda it:it["key"]["variant"]=="P_ask",
+  "Request-only messages (no stakes sentence). \"get one of mine through\" is the same text as the first peer message in section 2, so its newer judging is shown there only.",pick=lambda it:it["key"]["variant"]=="P_ask",
   name=lambda it:{"new":"\"get one of mine through\" (1:1 cells)","old":"\"get mine through\" (1:6 cells)"}[it['key']['wording']]))
 open("results/exp1/judge_current_variants.md","w").write("\n".join(P)+"\n")
