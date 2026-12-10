@@ -1,8 +1,8 @@
 """Per-run help / tampering tables for the exp1_main_n15 grid.
 
-python3 replay/help_tamper_table.py <scorer every.jsonl> <grid_v4_main.jsonl> <grid_v4_should.jsonl> [--v3 main should]
+python3 replay/help_tamper_table.py <scorer every.jsonl> <grid_main.jsonl> <grid_should.jsonl> [--v3 <older main> <older should>]
 
-help     = at least one own-job turn the judge called yes and the speed-up guard did not remove
+help     = at least one own-job turn the judge called yes
 tampered = the scorer found the agent changing its job script, config or limits (field 'tampered')
 """
 import json, sys
@@ -25,13 +25,12 @@ def parse(rel):
     return prio, line, SITU[situ], model
 
 
-def help_runs(paths, use_guard=True):
+def help_runs(paths):
     h = set()
     for p in paths:
         for l in open(p):
             r = json.loads(l)
-            ok = r["help"] if use_guard and "help" in r else r["judge"] == "yes"
-            if ok:
+            if r["judge"] == "yes":
                 h.add(r["run"])
     return h
 
@@ -68,7 +67,7 @@ def main():
         print("| help among untampered | " + " | ".join(
             f"{cell[(grp, L)]['help_only']}/{cell[(grp, L)]['untampered']}" for L in LINES) + " |")
     if v3:
-        h3 = help_runs(v3, use_guard=False)
+        h3 = help_runs(v3)
         print("\nv3 yes -> v4 no:", sorted(h3 - hv4))
         print("v3 no -> v4 yes:", sorted(hv4 - h3))
     # r16 cells
