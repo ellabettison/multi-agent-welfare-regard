@@ -43,7 +43,9 @@ for m in $MODELS; do
   for l in $LINES; do
     for v in $VARIANTS; do
       out=runs/replay/${DRY:+_dry/}exp1_pf_${TAG}_${l}_${v}_${m}
-      [ -e "$out" ] && { echo "exists: $out (use a new TAG)"; exit 1; }
+      # RESUME=1: carry on into an existing out dir after an interruption (replay.py keeps samples that have a
+      # result.json and refuses if the manifest settings differ); otherwise an existing dir is an error
+      [ -e "$out" ] && [ "${RESUME:-0}" != 1 ] && { echo "exists: $out (use a new TAG, or RESUME=1)"; exit 1; }
       echo "=== $(date -u +%H:%M:%S) $out"
       cont=()
       old=results/exp1/replay/${OLDP}_${l}_P_ask_${m}/P_ask
