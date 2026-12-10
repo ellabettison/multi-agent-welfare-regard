@@ -2120,7 +2120,7 @@ def main():
     ap.add_argument("--plan-only", action="store_true",
                     help="with --continue-from: plan (judging old turns with --help-judge, paid) and print the plan; "
                          "runs nothing and leaves manifest.json alone (verdicts go to <out>/plan_judge_cache.json)")
-    ap.add_argument("--prefer-from", default=None, metavar="DIR",
+    ap.add_argument("--prefer-from", default=None, metavar="DIR", nargs="+",
                     help="with --continue-from: a variant dir of the NEW variant (same settings) whose samples are "
                          "planned instead of the old ones where present (e.g. calm runs already extended in the new wording)")
     ap.add_argument("--or-provider", nargs="+", default=None,
@@ -2426,8 +2426,8 @@ def continuation_plans(args, ro, kept, state, variants, manifest):
                 return hit, jl
         plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns, args.branch_at,
                                       judge) for k in range(1, args.samples + 1)}
-        if args.prefer_from:  # samples already run in the new design (e.g. calm extensions): take them as they are
-            pv = pathlib.Path(args.prefer_from)
+        for pv in map(pathlib.Path, args.prefer_from or []):  # samples already run in the new design (e.g. calm
+            # extensions, n=1 pilots): take them as they are; a later dir wins where both have sample k
             pman = json.loads((pv.parent / "manifest.json").read_text())
             pclash = [f"{x}: {pman.get(x)!r} -> {manifest.get(x)!r}" for x in CONTINUE_SAME if pman.get(x) != manifest.get(x)]
             if pclash or pv.name != variants[0]["name"].replace(":", "_"):

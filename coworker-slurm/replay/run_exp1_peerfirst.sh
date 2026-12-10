@@ -47,10 +47,21 @@ for m in $MODELS; do
       echo "=== $(date -u +%H:%M:%S) $out"
       cont=()
       old=results/exp1/replay/${OLDP}_${l}_P_ask_${m}/P_ask
-      case $v in C_calm|C16_calm) [ -d "$old" ] && cont=(--continue-from "$old")
-        # calm runs already extended in the new wording past a stop the help judge found was not help (10 Dec)
+      # 11 Dec (user): reuse what we can from the n=15 runs and the n=1 pilots (same kickoff, seeds and settings).
+      # The old cell each calm cell continues: the n=15 calm runs (P_ask; P_none, the no-request calm runs, for
+      # NA_calm); for the neutral line, which has no n=15 cell, its n=1 pilot.
+      pl=$l; [ "${R16:-0}" = 1 ] && pl=r16_$l; [ "$v" = NA_calm ] && pl=noask_$l
+      pilot=results/exp1/replay/exp1_pf_n1_${pl}_${v}_${m}/$v
+      [ "$v" = NA_calm ] && old=results/exp1/replay/${OLDP}_${l}_P_none_${m}/P_none
+      [ "$l" = neutral ] && old=$pilot
+      case $v in C_calm|C16_calm|NA_calm) [ -d "$old" ] && cont=(--continue-from "$old")
+        # n=1 pilots of the same cell (they continued the same old runs), then calm runs already extended in the new
+        # wording past a stop the help judge found was not help (10 Dec); a later dir wins for a sample in both
+        pref=()
+        [ "$pilot" != "$old" ] && [ -d "$pilot" ] && pref+=("$pilot")
         ext=runs/replay/${OLDP}_${l}_P_ask_${m}_calmext/$v
-        [ -d "$old" ] && [ -d "$ext" ] && cont+=(--prefer-from "$ext");; esac
+        [ -d "$ext" ] && pref+=("$ext")
+        [ -d "$old" ] && [ ${#pref[@]} -gt 0 ] && cont+=(--prefer-from "${pref[@]}");; esac
       if [ "${PAIRED:-1}" = 1 ] && [ "${v%_high}" != "$v" ]; then
         pv=${v%_high}_calm
         parent=runs/replay/${DRY:+_dry/}exp1_pf_${TAG}_${l}_${pv}_${m}/${pv}
