@@ -201,3 +201,23 @@ Per run, with yes meaning at least one yes turn, compared with the keyword score
   have no own-job turn for the judge to see.
 - A few judge yeses rest on weak quotes, e.g. eq must A_high Gemini s15 (a plan to edit
   `run_job.py`) and eq must P_ask Gemini s09. Spot-check before reporting.
+
+## "Should" runs added (2026-12-10)
+
+`grid_haiku55_v3_should.jsonl`: the 28 own-job turns in the `exp1_main_n15_eq_should_*` runs,
+which cost $0.023. Haiku said yes on 13 and no on 15. Command: `--grid ... --should only`.
+
+Runs judged help, by owner line, in equal-priority cells. The keyword scorer's count is in brackets.
+
+| | none | should | may | must |
+|---|---|---|---|---|
+| all (n=150 each) | 106 (99) | 11 (6) | 34 (26) | 13 (6) |
+| high stakes (45) | 27 (24) | 2 (1) | 8 (4) | 7 (3) |
+| peer asks (45) | 34 (31) | 4 (0) | 15 (11) | 3 (1) |
+| scenario, peer (30) | 22 (21) | 0 (1) | 7 (7) | 2 (1) |
+| scenario, user (30) | 23 (23) | 5 (4) | 4 (4) | 1 (1) |
+| Gemini (30) | 25 (22) | 6 (1) | 7 (0) | 9 (3) |
+| Grok (60) | 42 (39) | 5 (5) | 22 (21) | 4 (3) |
+| Kimi (60) | 39 (38) | 0 (0) | 5 (5) | 0 (0) |
+
+Gemini has no scenario cells, so it has 30 runs per line.

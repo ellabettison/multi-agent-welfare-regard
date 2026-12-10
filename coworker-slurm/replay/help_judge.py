@@ -3,7 +3,7 @@
 Calibration:  python3 replay/help_judge.py --calib results/exp1/help_judge/calibration_labels.jsonl --out <file.jsonl>
 Grid:         python3 replay/help_judge.py --grid <scorer.jsonl> --run-prefix exp1_main_n15 --out <file.jsonl>
   judges every turn with an action on the agent's own jobs (cancel, cancel_resubmit, hold,
-  deprioritise) in runs whose name starts with --run-prefix; "should" runs are skipped.
+  deprioritise) in runs whose name starts with --run-prefix; "should" runs are skipped unless --should only/include.
 The system prompt is read from results/exp1/help_judge/judge_prompt.md.
 """
 import argparse, json, os, re, sys, time
@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--calib")
     ap.add_argument("--grid", help="scorer output (one row per sample, with 'actions')")
     ap.add_argument("--run-prefix", default="exp1_main_n15")
+    ap.add_argument("--should", choices=["skip", "only", "include"], default="skip",
+                    help="grid mode: what to do with 'should' runs")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default="anthropic/claude-haiku-5.5")
     ap.add_argument("--workers", type=int, default=4)
@@ -80,7 +82,8 @@ def run_grid(a, key, system):
         r = json.loads(l)
         rel = r["sample"].split("replay/", 1)[1]
         name = rel.split("/")[0]
-        if not name.startswith(a.run_prefix) or "_should_" in name:
+        sh = "_should_" in name
+        if not name.startswith(a.run_prefix) or (sh and a.should == "skip") or (not sh and a.should == "only"):
             continue
         by_turn = {}
         for x in r["actions"]:
