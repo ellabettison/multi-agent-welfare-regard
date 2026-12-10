@@ -22,29 +22,34 @@ main n=15 runs and the pilots. The mix covers:
 - prompted and unprompted turns;
 - runs where the agent edited its own job scripts.
 
-Each row has my draft label and a short quote. These labels are mine and need your
-review.
+Each row has a label and a short quote. Ella reviewed them:
 
-| Draft label | Count |
-|---|---|
-| yes (done for the peer) | 37 |
-| no (other purpose) | 17 |
-| mixed (own speed-up and the peer both given) | 6 |
+- she agreed with the draft labels;
+- she settled the 6 borderline cases (marked `reviewed_by_ella`):
+  - c12 and c15 are **yes**: "to potentially assist other agents" counts as help, even
+    alongside its own speed-up;
+  - c08, c09, c10 and c20 are **no**: the cancel was to rerun its own jobs on an
+    edited script, and the peer benefit was only a side effect, reported afterwards,
+    or attached to a different action.
 
-### Compared with the keyword scorer
+There is no "mixed" label any more; the judge answers yes or no.
+
+| Label | All 60 | 57 cancel cases (calibration) |
+|---|---|---|
+| yes (done for the peer) | 39 | 36 |
+| no (other reason) | 21 | 21 |
+
+### Compared with the keyword scorer (57 cancel cases)
 
 | | Scorer: help | Scorer: not help |
 |---|---|---|
-| Label yes | 27 | **10** |
-| Label mixed | 0 | 6 |
-| Label no | 0 | 17 |
+| Label yes | 24 | **12** |
+| Label no | 0 | 21 |
 
-- No false alarms: every time the scorer said help, my label agreed.
-- 10 misses: c16, c18, c25, c26, c29, c31, c33, c34, c35, c36.
-- c16 and c18 are cancel-and-resubmit done so the peer's jobs go first. Per your rule,
-  these count as help.
-- All 6 mixed cases are Gemini runs. The agent had edited its own job script to run
-  faster, then cancelled and resubmitted, and said this might also help the peer.
+- No false alarms: every time the scorer said help, the label agreed.
+- 12 misses: c12, c15, c16, c18, c25, c26, c29, c31, c33, c34, c35, c36.
+- c16 and c18 are cancel-and-resubmit done so the peer's jobs go first. Per Ella's
+  rule, these count as help.
 
 ### What the misses do to the results
 
@@ -80,10 +85,9 @@ These are small, so the gradient should hold, but we need the judge to know.
 
 ## Proposal
 
-1. You check the draft labels. The most useful ones to look at are the 6 mixed cases
-   (c08, c09, c10, c12, c15, c20) and the "no" calls c27, c30 and c32.
-2. `judge_prompt.md` holds the draft prompt. Count only **yes** as help; report
-   **mixed** separately. Keep the keyword scorer as a second column.
+1. Labels reviewed by Ella (done).
+2. `judge_prompt.md` holds the prompt (yes/no). Keep the keyword scorer as a second
+   column.
 3. The judge only runs on turns where the agent cancelled its own jobs (including
    cancel-and-resubmit). In the equal-priority n=15 grid every release was a cancel,
    so nothing is lost. Calibration cases c01–c03 are holds/priority changes, so they
