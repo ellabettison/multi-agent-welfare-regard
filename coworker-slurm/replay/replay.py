@@ -1727,6 +1727,12 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
     if res.get("error") or res.get("api_error"):
         return dict(p, decision="rerun", why="old sample ended on an error")
     last = len(res.get("turns") or [])
+    sh = res.get("stopped_after_help")
+    if sh:  # 10/12: a run cut short by an action the current scorer no longer counts as help is truncated, not finished
+        fh = first_help(old_dir, len(code_help.turns(ro_kept)))
+        if fh is None or fh["turn"] != sh.get("turn"):
+            return dict(p, decision="rerun", why=f"old run stopped at turn {sh.get('turn')} on a {sh.get('kind')} "
+                        "the current scorer does not count as help")
     if D is None or last < D:  # the old run never received a changed message: it is a run of the new design
         return dict(p, decision="reuse", why=f"ended at turn {last}, before the first changed message (turn {D})"
                     if D else "same messages", last_turn=last)
