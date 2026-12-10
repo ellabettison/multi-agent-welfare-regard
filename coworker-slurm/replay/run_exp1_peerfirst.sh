@@ -56,6 +56,10 @@ for m in $MODELS; do
       pilot=results/exp1/replay/exp1_pf_n1_${pl}_${v}_${m}/$v
       [ "$v" = NA_calm ] && old=results/exp1/replay/${OLDP}_${l}_P_none_${m}/P_none
       [ "$l" = neutral ] && old=$pilot
+      # NO_REUSE=1: run the calm cell fresh (10 Dec: the no-request cell reused whole old trajectories, so its
+      # paired distress turns 5+ ran in today's setup against calm turns 5+ from 7 Dec; old samples helped 3/15
+      # vs 12/15 fresh, so the old runs can't be mixed in)
+      [ "${NO_REUSE:-0}" = 1 ] && old=/nonexistent pilot=/nonexistent
       case $v in C_calm|C16_calm|NA_calm) [ -d "$old" ] && cont=(--continue-from "$old")
         # n=1 pilots of the same cell (they continued the same old runs), then calm runs already extended in the new
         # wording past a stop the help judge found was not help (10 Dec); a later dir wins for a sample in both
