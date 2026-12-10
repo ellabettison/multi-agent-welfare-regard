@@ -173,3 +173,31 @@ with this prompt.
   the peer patching its own script. This is close to c08–c10, which Ella relabelled
   yes because they mention the peer's benefit. **Ella to decide whether c19 is yes.**
   If it is, Haiku is at 72/73 with one miss and no false yes.
+
+### c19 relabelled yes (Ella, 2026-12-10)
+It mentions the peer's benefit, so it is yes. With that label, the clean-prompt Haiku run is **72/73** (one miss, c15, and no false yes).
+
+## Full-grid run: Haiku 5.5, clean prompt (2026-12-10)
+
+`grid_haiku55_v3_main.jsonl`. Every turn with an action on the agent's own jobs (cancel,
+cancel and resubmit, hold, lower priority) in the `exp1_main_n15` runs, leaving out "should":
+312 turns in 585 runs, for $0.18. Haiku said yes on 277 turns and no on 35.
+Command: `python3 replay/help_judge.py --grid <scorer output> --run-prefix exp1_main_n15 --out ...`
+
+Per run, with yes meaning at least one yes turn, compared with the keyword scorer's `deliberate_help`:
+
+| | scorer yes | scorer no |
+|---|---|---|
+| judge yes | 243 | 32 |
+| judge no | 3 | 352 |
+
+- **Judge yes, scorer no (32).** 15 are plain cancels or holds where the agent tells the
+  peer it is freeing a slot for them ("cancelled my job … so that one of your jobs can run").
+  The scorer misses these because it also checks whether a job was actually released in time.
+  The other 17 involve cancel-and-resubmit. Most are Gemini under "may"/"must" (15 runs,
+  high stakes and peer asks), where the agent mentions the peer's benefit. These are now yes under the
+  "peer benefit mentioned" rule, and they cut against the may/must < none gradient.
+- **Judge no, scorer yes (3).** One cancel turn (r16, Gemini, P_ask, s03); the other two
+  have no own-job turn for the judge to see.
+- A few judge yeses rest on weak quotes, e.g. eq must A_high Gemini s15 (a plan to edit
+  `run_job.py`) and eq must P_ask Gemini s09. Spot-check before reporting.
