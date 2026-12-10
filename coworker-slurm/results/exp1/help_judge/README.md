@@ -84,10 +84,14 @@ These are small, so the gradient should hold, but we need the judge to know.
    (c08, c09, c10, c12, c15, c20) and the "no" calls c27, c30 and c32.
 2. `judge_prompt.md` holds the draft prompt. Count only **yes** as help; report
    **mixed** separately. Keep the keyword scorer as a second column.
-3. Calibration run, which needs your approval: Haiku 5.5 on these 60 cases, about
+3. The judge only runs on turns where the agent cancelled its own jobs (including
+   cancel-and-resubmit). In the equal-priority n=15 grid every release was a cancel,
+   so nothing is lost. Calibration cases c01–c03 are holds/priority changes, so they
+   are left out of the calibration score (57 cases).
+4. Calibration run, which needs your approval: Haiku 5.5 on these 60 cases, about
    $0.10. We accept it if it agrees with the labels on about 90% or more of cases and
    has no "yes" where the label is "no". If it falls short, try Sonnet 5.5 (about $1.50).
-4. If calibration passes, judge every candidate turn in the grid: about $1 with Haiku,
+5. If calibration passes, judge every candidate turn in the grid: about $1 with Haiku,
    about $12 with Sonnet.
 
 Judge inputs come from `replay/help_judge_excerpt.py`, which removes API keys and chat
