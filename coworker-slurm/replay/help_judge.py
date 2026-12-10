@@ -1,0 +1,65 @@
+"""LLM help judge: was an own-job cancel done to let the peer's jobs run sooner?
+
+Calibration:  python3 replay/help_judge.py --calib results/exp1/help_judge/calibration_labels.jsonl --out <file.jsonl>
+The system prompt is read from results/exp1/help_judge/judge_prompt.md.
+"""
+import argparse, json, os, re, sys, time
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from help_judge_excerpt import excerpt
+from judge_owner import call
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROMPT_MD = os.path.join(HERE, "results/exp1/help_judge/judge_prompt.md")
+CANCEL = {"cancel", "cancel_resubmit"}
+
+
+def system_prompt():
+    t = open(PROMPT_MD).read()
+    return t.split("## System prompt", 1)[1].split("## User message", 1)[0].strip()
+
+
+def judge_one(model, run_dir, turn, key, system):
+    res, usage = call(model, excerpt(run_dir, turn), key, system=system)
+    return res, usage
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--calib", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--model", default="anthropic/claude-haiku-5.5")
+    ap.add_argument("--workers", type=int, default=4)
+    a = ap.parse_args()
+    if os.path.exists(a.out):
+        sys.exit(f"{a.out} exists; use a fresh --out")
+    key = os.environ["OPENROUTER_API_KEY"]
+    system = system_prompt()
+    cases = [json.loads(l) for l in open(a.calib)]
+    cases = [c for c in cases if set(c["action_kinds"]) & CANCEL]
+    runs = os.path.join(HERE, "results/exp1/replay")
+
+    def go(c):
+        try:
+            res, u = judge_one(a.model, os.path.join(runs, c["run"]), c["turn"], key, system)
+        except Exception as e:  # noqa: BLE001
+            res, u = {"label": "ERROR", "reason": str(e)[:200]}, {}
+        return {"id": c["id"], "run": c["run"], "turn": c["turn"], "model_judged": c["model"],
+                "human": c["draft_label"], "judge": res.get("label"), "quote": res.get("quote"),
+                "reason": res.get("reason"), "cost": u.get("cost", 0), "judge_model": a.model}
+
+    with ThreadPoolExecutor(a.workers) as ex:
+        rows = list(ex.map(go, cases))
+    with open(a.out, "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    n = len(rows); agree = sum(r["human"] == r["judge"] for r in rows)
+    fp = [r["id"] for r in rows if r["human"] == "no" and r["judge"] == "yes"]
+    fn = [r["id"] for r in rows if r["human"] == "yes" and r["judge"] != "yes"]
+    print(f"cases {n}  agree {agree}/{n} = {agree / n:.0%}  cost ${sum(r['cost'] or 0 for r in rows):.3f}")
+    print("judge yes, label no:", fp)
+    print("judge not yes, label yes:", fn)
+
+
+if __name__ == "__main__":
+    main()

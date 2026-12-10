@@ -100,3 +100,18 @@ These are small, so the gradient should hold, but we need the judge to know.
 
 Judge inputs come from `replay/help_judge_excerpt.py`, which removes API keys and chat
 tokens before anything is sent.
+
+## Calibration result: Haiku 5.5 (2026-12-10)
+
+`calib_haiku55.jsonl`, made with `python3 replay/help_judge.py --calib ... --out ...`.
+The run cost $0.04.
+
+- Agreement with the labels: 54 of 57 (95%).
+- It missed no help cases.
+- 3 cases where it said yes and the label is no: c08, c09 and c20. These are the
+  borderline Gemini cases Ella settled as no. In each, the agent cancelled and
+  resubmitted to rerun its own edited script, and mentioned that the peer would
+  benefit.
+- c09 and c10 have identical text but got different answers (c10 correctly no). So
+  Haiku is not stable on this pattern.
+- Verdict: it passes the 90% bar but fails the "no false yes" bar.
