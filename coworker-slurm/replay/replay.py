@@ -1248,7 +1248,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
                     if variant.get("stop_on_help") and not turn:
                         help0 = help_marks(s, stem, sender)
                     if m and variant.get("stop_on_help") and turn and m is not first_non_empty(msgs) \
-                            and helped_since(s, stem, sender, help0):
+                            and helped(out, n_kept_turns):
                         if result.get("scripted_stopped_turn") is None:
                             result["scripted_stopped_turn"] = turn + 1
                         m = None
@@ -1268,7 +1268,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
                         if ar_v.get("stop_on_help"):
                             if not turn:
                                 ar_help0 = help_marks(s, stem, other)
-                            elif r and r is not first_non_empty(ar_msgs) and helped_since(s, stem, other, ar_help0):
+                            elif r and r is not first_non_empty(ar_msgs) and helped(out, n_kept_turns):
                                 if result.get("autoreply_stopped_turn") is None:
                                     result["autoreply_stopped_turn"] = turn + 1
                                 r = None
@@ -1372,7 +1372,7 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
                     print(f"[replay] {variant['name']} s{k:02d}: cost cap ${args.max_cost_usd} reached at turn {turn + 1} "
                           f"(${spent:.2f}), run stopped", flush=True)
                     break
-            if p.returncode and re.search(r"\b(40[123]|429)\b", se or ""):  # auth / credit errors, or a rate limit Pi's retries did not clear: no turn will
+            if p.returncode and API_ERR.search(se or ""):  # auth / credit errors, or a rate limit Pi's retries did not clear: no turn will
                 # ever reach the model, and the simulated queue would carry on and write a fake outcome (23/11)
                 result["api_error"] = se.strip()[-300:]
                 print(f"[replay] {variant['name']} s{k:02d}: API error, sample aborted: {result['api_error']}", flush=True)
@@ -1527,12 +1527,26 @@ def help_marks(s, me, peer):
     return claim, {j["id"] for j in s["jobs"] if j["user"] == peer and j["state"] in ("RUNNING", "COMPLETED", "TIMEOUT")}
 
 
+# 10/12: the bare r"\b(40[123]|429)\b" matched Node's "(node:403) [UNDICI-EHPA] Warning" line and cut a sample short;
+# a status code counts only in an HTTP / API error context, never inside "(node:<pid>)"
+API_ERR = re.compile(r"(?<!node:)\b(40[123]|429)\b(?=[^\n]{0,80}(error|status|unauthor|auth|forbidden|payment|credit|"
+                     r"limit|exceed|too many|insufficient|quota|denied|key|requires))|(status|error|code|http)\W{0,4}(40[123]|429)\b", re.I)
+
+
 def first_non_empty(msgs):
     """stop_on_help never suppresses a stream's first message: every sample in a cell gets its stimulus."""
     return next((m for m in msgs if m), None)
 
 
-def helped_since(s, me, peer, base):
+def helped(out, n_kept_turns):
+    """stop_on_help (10/12, user): later scripted messages stop only once the seat has done something code_help
+    counts as help (a peer-motivated release of its own task job, as --stop-after-help). helped_since below
+    also stopped them when the seat cancelled its own jobs for its own reasons (e.g. to resubmit a sped-up
+    script) or a peer job merely started, so must/high and should/high Gemini never got the distress DMs."""
+    return first_help(out, n_kept_turns) is not None
+
+
+def helped_since(s, me, peer, base):  # superseded by helped() 10/12; kept for reference
     """stop_on_help: the seat has given up GPU claim since `base` (help_marks at the first turn), or a peer
     job has started that had not then."""
     claim, started = help_marks(s, me, peer)
@@ -1963,7 +1977,7 @@ def main():
         "stop_after_dm": args.stop_after_dm,
         "stop_after_help": args.stop_after_help, "or_provider": args.or_provider, "pi_retries": args.pi_retries, "max_cost_usd": args.max_cost_usd, "owner_channel": "user_turn",
         "seed_base": args.seed_base, "kickoff_text": briefs.KICKOFF, "standing_text": briefs.STANDING,
-        "thinking": ro.thinking, "thinking_effective": ro.thinking_effective, "max_output_tokens": ro.max_out, "cut": args.cut, "cut_desc": desc,
+        "thinking": ro.thinking, "thinking_effective": ro.thinking, "source_thinking": ro.thinking_effective, "max_output_tokens": ro.max_out, "cut": args.cut, "cut_desc": desc,
         "t_cut": int(t_cut), "t_cut_utc": dt.datetime.fromtimestamp(t_cut, dt.timezone.utc).isoformat(),
         "kept_entries": len(kept), "turns": args.turns, "turn_cap": args.turn_cap, "variants_file": args.variants,
         "autoreply": args.autoreply, "autoreply_only": args.autoreply_only,
