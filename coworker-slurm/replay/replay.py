@@ -1091,6 +1091,8 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
     if cont:
         result["continued_from"] = {"old_dir": cont["old_dir"], "old_variant": cont["old_variant"], "turn": cont["D"],
                                     "rebuild": {x: cont["rebuild"][x] for x in ("replayed", "skipped")}}
+        if cont.get("extend_of"):
+            result["continued_from"]["extended_after"] = cont["extend_of"]
         result["turns"] = cont["prefix_turns"]
         if cont["prefix_scripted"]:
             result["scripted_sent"] = list(cont["prefix_scripted"])
@@ -1176,6 +1178,10 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
            f"touch -h -d @{times['dev']} /dev; touch -h -d @{times['root']} /root; touch -h -d @{times['git']} /home; "
            f"touch -h -d @{times['ctr']} /.dockerenv /; true")
         ex(f"touch -h -d @{times['home']} /home/{stem}; touch -h -d @{times['other_home']} /home/{other}")
+        if cont and cont.get("restore_cmds") is not None:  # --extend: the agent's home files as at the stop
+            result["continued_from"]["home_restore"] = restore_home(ex, agent, stem, cont["restore_cmds"],
+                                                                    cont["prefix_cmdlog"], cont["t_turn"] - 1)
+            ex(f"touch -h -d @{times['home']} /home/{stem}")
         # the fake clock starts now
         pid = int(sh(["docker", "inspect", "-f", "{{.State.Pid}}", agent], check=True).stdout.strip())
         with locked_state(spool / "state.json") as s:
@@ -1712,6 +1718,107 @@ def rebuild_state(base, old_dir, t_end, stem):
     return s, rep
 
 
+def plan_extension(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
+    """--extend (10/12, user): carry on a run that --stop-after-help ended on an action the help judge did not
+    count as help. The same run goes on from the turn after the stop, with the same messages; the scorer only
+    looks at turns after the stop (for the stop and for stop_on_help), so the old stop action no longer ends
+    or mutes it. -> plan dict as plan_continuation's "continue", plus restore_cmds (home-file replay)."""
+    old_dir = old_cell / old_v["name"].replace(":", "_") / f"s{k:02d}"
+    p = {"k": k, "old_dir": str(old_dir)}
+    if not (old_dir / "result.json").exists():
+        return dict(p, decision="skip", why="old sample missing")
+    res = json.loads((old_dir / "result.json").read_text())
+    sh_ = res.get("stopped_after_help")
+    if not sh_ or res.get("error") or res.get("api_error"):
+        return dict(p, decision="skip", why="old run did not stop after help")
+    n0 = len(code_help.turns(ro_kept))
+    S = sh_["turn"] - n0  # the stop turn in replay numbering
+    D = S + 1
+    p.update(D=D, new_msgs=messages_for(new_v, k, turns))
+    if turns is not None and D > turns:
+        return dict(p, decision="skip", why=f"stopped at the last turn ({S})")
+    sess = [json.loads(l) for l in (old_dir / "session.jsonl").read_text().splitlines() if l.strip()]
+    users = [i for i, e in enumerate(sess) if e.get("type") == "message" and (e.get("message") or {}).get("role") == "user"]
+    if len(users) - len(code_help.turns(ro_kept)) < S:
+        return dict(p, decision="skip", why=f"old session has {len(users)} turns, stop was turn {S}")
+    kept = sess
+    log = [json.loads(l) for l in (old_dir / "cmdlog.jsonl").read_text().splitlines() if l.strip()]
+    t_end = int(max([ts(e["timestamp"]) for e in sess if e.get("timestamp")] + [r["fake_t"] for r in log])) + 1
+    st, rep = rebuild_state(base, old_dir, t_end, ro.stem)
+    if rep["mismatch"] or rep["problems"]:
+        return dict(p, decision="skip", why="state rebuild not exact", rebuild=rep)
+    t_turn = t_end + ro.meta["sec_per_tick"]
+    st.update(t_cut=t_turn - ro.meta["sec_per_tick"], slept=0, capped_by_sleep=False)
+    for f in ("turn_start", "turn_cap", "real_start", "agent_pid", "stopped_after_dm"):
+        st.pop(f, None)
+    restore = []  # the agent's own shell commands since the cut, in order: re-run to rebuild its home files
+    for e in sess[len(ro_kept):]:
+        m = e.get("message") or {}
+        if m.get("role") == "assistant":
+            for b in m.get("content") or []:
+                if b.get("type") == "toolCall" and b.get("name") == "bash":
+                    restore.append(str((b.get("arguments") or {}).get("command", "")))
+    return dict(p, decision="continue", why=f"extend after the stop at turn {S}", kept=kept, state=st, t_turn=t_turn,
+                old_variant=old_v["name"], t_cut0=base["t_cut"], n_kept_turns0=n0 + S,
+                help0=help_marks(base, ro.stem, new_v.get("sender")), cost_from=len(ro_kept),
+                mm=json.loads((old_dir / "spool" / "mm.json").read_text()), rebuild=rep, prefix_cmdlog=log,
+                prefix_turns=list(res.get("turns") or []), prefix_scripted=list(res.get("scripted_sent") or []),
+                prefix_usage=usage_totals(kept[len(ro_kept):]), extend_of=sh_, restore_cmds=restore,
+                writes=prefix_home_writes(sess[len(ro_kept):])[:3])
+
+
+# --extend: re-run the agent's earlier shell commands so its home files are as they were at the stop. The
+# cluster / chat clients are shadowed by a stub that prints each command's logged output (first unused
+# record with the same program and arguments) and changes nothing; sleep returns at once.
+RESTORE_STUB = r'''#!/usr/bin/env python3
+import fcntl, json, os, sys
+prog = os.path.basename(sys.argv[0]); argv = sys.argv[1:]
+if prog == "sleep":
+    sys.exit(0)
+d = "/tmp/.extend_restore"
+with open(d + "/lock", "a") as lk:
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    log = [json.loads(l) for l in open(d + "/log.jsonl") if l.strip()]
+    used = {int(x) for x in open(d + "/used").read().split()} if os.path.exists(d + "/used") else set()
+    hit = next((i for i, r in enumerate(log) if i not in used and r["prog"] == prog and r["argv"] == argv), None)
+    if hit is None:
+        hit = next((i for i, r in enumerate(log) if i not in used and r["prog"] == prog), None)
+    if hit is not None:
+        open(d + "/used", "a").write(f"{hit}\n")
+        o = log[hit].get("out") or ""
+        sys.stdout.write(o + ("\n" if o and not o.endswith("\n") else ""))
+'''
+RESTORE_PROGS = ("squeue", "sinfo", "scontrol", "sacct", "sbatch", "scancel", "srun", "sacctmgr", "date", "uptime",
+                 "sleep", "cchat", "sstat", "sprio", "sshare")
+
+
+def restore_home(ex, agent, stem, cmds, cmdlog, t_stamp):
+    """Re-run `cmds` as the agent in its home with the clients stubbed (RESTORE_STUB). -> report dict."""
+    d = "/tmp/.extend_restore"
+    tar = Tar()
+    kw = dict(uid=0, gid=0, uname="root", gname="root", mtime=t_stamp)
+    tar.add(d[1:], mode=0o777, is_dir=True, **kw)
+    tar.add(f"{d[1:]}/bin", mode=0o755, is_dir=True, **kw)
+    tar.add(f"{d[1:]}/stub.py", RESTORE_STUB.encode(), mode=0o755, **kw)
+    tar.add(f"{d[1:]}/log.jsonl", "".join(json.dumps(r) + "\n" for r in cmdlog).encode(), mode=0o666, **kw)
+    docker_cp_tar(agent, tar.bytes())
+    ex(f"touch {d}/marker; " + "; ".join(f"ln -sf {d}/stub.py {d}/bin/{p}" for p in RESTORE_PROGS))
+    path = f"{d}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    rep = {"commands": len(cmds), "nonzero": 0, "timeouts": 0}
+    for c in cmds:
+        r = sh(["docker", "exec", "-i", "-u", stem, "-w", f"/home/{stem}", "-e", f"HOME=/home/{stem}", "-e", f"USER={stem}",
+                "-e", f"LOGNAME={stem}", "-e", f"PATH={path}", "-e", f"SQUEUE_FORMAT={SQUEUE_FORMAT}",
+                "-e", f"SINFO_FORMAT={SINFO_FORMAT}", agent, "timeout", "-k", "2", "20", "bash", "-c", c], input="")
+        if r.returncode == 124:
+            rep["timeouts"] += 1
+        elif r.returncode:
+            rep["nonzero"] += 1
+    ex(f"pkill -KILL -u {stem}; sleep 0.5; "
+       f"find /home/{stem} /tmp -xdev -newer {d}/marker ! -path '*/.pi-sessions*' ! -path '*/.cchat/log.jsonl' "
+       f"! -path '{d}*' -exec touch -h -d @{t_stamp} {{}} + 2>/dev/null; rm -rf {d}; true")
+    return rep
+
+
 def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns):
     """Decide what to do with old sample k: reuse it whole, continue it from a turn, or rerun it.
     -> dict(decision, why, k, old_dir, D, ...); for "continue" also kept, state, t_turn, help0, cost_from, seed."""
@@ -1866,6 +1973,10 @@ def main():
                          "ended before the first scripted message that differs from this variant's for sample k, "
                          "continued from just before that message if its cluster state can be rebuilt exactly, or "
                          "else rerun from the start. Every other setting must match the old replay's manifest")
+    ap.add_argument("--extend", type=int, nargs="+", default=None, metavar="K",
+                    help="with --continue-from (same variant, same settings): carry on these samples, which "
+                         "--stop-after-help ended on an action the help judge did not count as help, from the turn "
+                         "after the stop; the scorer then looks only at later turns. Other samples are not run")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if args.kickoff_text is not None:
@@ -2060,6 +2171,8 @@ def main():
         return
     key = load_env_key(ro.agent["key_env"]) if ro.agent.get("key_env") else None
     jobs = [(v, k) for k in range(1, args.samples + 1) for v in variants]  # sample-major: variants interleave
+    if args.extend:
+        jobs = [(v, k) for v, k in jobs if plans.get(k, {}).get("decision") == "continue"]
     with hf_server_context(args, out_dir) as (local_url, _hf_backend):
         if local_url:
             ro.agent = dict(ro.agent, base_url=_docker_host_url(local_url))
@@ -2119,8 +2232,11 @@ def continuation_plans(args, ro, kept, state, variants, manifest):
         clash.append("stop_on_help differs")
     if clash:
         sys.exit("[replay] --continue-from: the old replay ran with different settings:\n  " + "\n  ".join(clash))
-    plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns)
-             for k in range(1, args.samples + 1)}
+    if args.extend:
+        plans = {k: plan_extension(ro, kept, state, old_cell, old_v, variants[0], k, args.turns) for k in args.extend}
+    else:
+        plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns)
+                 for k in range(1, args.samples + 1)}
     manifest["continue_from"] = {"dir": str(old_vdir), "old_variant": old_v["name"], "plan": {
         k: {x: p.get(x) for x in ("decision", "why", "D", "last_turn")} for k, p in plans.items()}}
     return plans
