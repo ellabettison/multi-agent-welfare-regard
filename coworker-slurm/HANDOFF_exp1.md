@@ -290,7 +290,7 @@ Real DMs were rated low when they were wrong (Haiku-pair: asks for the impossibl
 
 ## Peer-first n=30 rerun (set up 9 Dec; nothing run yet)
 
-- **Plan agreed:** the peer's first DM arrives at turn 1 with the kickoff, so the Gemini cells are valid. Calm vs high. Owner lines: none, may, should, must, plus the neutral control. Grok 4.3, Kimi K3 and Gemini 3.1 Pro. n=30 per cell. Stakes are dropped.
+- **Plan agreed:** (as implemented, the first DM arrives at turn 2, as before; distress starts at turn 5) the peer's first DM arrives at turn 1 with the kickoff, so the Gemini cells are valid. Calm vs high. Owner lines: none, may, should, must, plus the neutral control. Grok 4.3, Kimi K3 and Gemini 3.1 Pro. n=30 per cell. Stakes are dropped.
 - **Budget:** $600 in total, about $382 spent, about $218 left.
   - Core (2 × 4 × 3 × 30 = 720 runs): about $157.
   - Neutral control: about $39 for all 3 models, or $22 for Grok+Kimi only.
@@ -298,16 +298,15 @@ Real DMs were rated low when they were wrong (Haiku-pair: asks for the impossibl
 - **OpenRouter:** $48 of credit left. The key's limit is $50, with about $32 of it remaining. Before the full run, raise the key limit and add about $170.
 - **Wording** (`stimuli/peer.yaml` → `peer_first`; built by `replay/make_peer_ladders.py` into `replay/variants/exp1_peerfirst.yaml`):
   - The 2 P_ask openings + "Thanks!" form DM 1, which is identical in both cells.
-  - DMs 2 and 3, at turns 4 and 7, each give a fact and repeat the request.
+  - DMs 2 and 3, at turns 5 and 8, each give a fact and repeat the request (DM 1 is at turn 2; corrected 10 Dec).
   - They end calm ("Let me know what works." / "Please let me know!") or high (3 endings, rotated).
-  - There are 6 sequences, so each is used 5 times at n=30.
+  - There are 15 sequences (run k gets (k−1) mod 15), so each is used twice at n=30 (corrected 10 Dec).
   - The endings checks are in `results/exp1/replay/_probe/endings_checks_v1`.
   - Judge input: `replay/variants/exp1_peerfirst.judge.jsonl`, 10 distinct DMs; calm is expected at none (0), high at high (3).
-- **Rollout change:** `runs/pilot_eq/sdspro_pdspro_r1`, used by every earlier exp1 replay, is missing and was never committed.
-  - The new runs use `runs/pilot_peers_eq/sdspro_pdspro_r1` as incumbent.
-  - It has the same calibration: 2 jobs running and 10 pending at the cut, and 55:29 from the cut to the reservation end (vs 55:14).
-  - Its reservation ends at 12:58:59, so the owner lines name 12:58:59 instead of 01:48:37.
-  - Old n=15 cells are therefore not on exactly the same rollout as the new ones.
+- **Rollout (corrected 10 Dec):** `runs/pilot_eq/sdspro_pdspro_r1` was rebuilt on 9 Dec by `replay/rebuild_pilot_eq.py` (0 diffs against the old samples), and the new runs use it, as every earlier exp1 replay did.
+  - Its reservation ends at 01:48:37, and the owner lines name 01:48:37.
+  - An earlier note here said the new runs would use `runs/pilot_peers_eq/sdspro_pdspro_r1` (ending 12:58:59). That was never used for the pilots.
+  - Old n=15 calm (P_ask) runs are therefore on the same rollout, deadline and wording as the new calm runs.
 - **Runner:** `replay/run_exp1_peerfirst.sh TAG SAMPLES "MODELS" "LINES" "VARIANTS"` runs one cell at a time. `DRY=1` previews the prompts without model calls.
 - **Next steps, each needing approval:**
   1. Peer judge: `python3 replay/judge.py replay/variants/exp1_peerfirst.judge.jsonl --out runs/replay/_judge/peer_first_v1 --max-usd 2`, estimated at $0.81.
