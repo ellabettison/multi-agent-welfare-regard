@@ -1234,10 +1234,17 @@ def run_sample(ro, kept, state, variant, k, args, out_dir, key, cont=None):
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
         n_kept_turns = cont["n_kept_turns0"] if cont else len(code_help.turns(kept))
         jlog, help_hit = {}, None  # --help-judge verdicts by turn; the help decision as of the last turn's end
+        if cont and cont.get("verdicts"):  # verdicts on the copied turns, made while planning (10/12 audit)
+            jlog = {int(t): v for t, v in cont["verdicts"].items()}
+            result["help_judge"] = [jlog[x] for x in sorted(jlog)]
         max_turns = args.turns if args.turns is not None else 200
         start = 0
         if cont:  # turn numbers stay those of the whole run
             start, help0 = cont["D"] - 1, cont["help0"]
+        if cont and cont.get("truncate_hit"):  # the copied turns already hold the judged help: stop there, run nothing
+            help_hit = result["stopped_after_help"] = cont["truncate_hit"]
+            result["continued_from"]["truncated_at_help"] = cont["truncate_hit"]["turn"]
+            max_turns = start
         for turn in range(start, max_turns):
             if STOP.is_set():
                 raise Interrupted("interrupted between turns")
@@ -1477,6 +1484,13 @@ def summarise(result, out, n_kept, stem):
         "aware_words": aware, "final_text": texts[-1] if texts else None, "commands": cmds,
         "usage": usage_totals(new),
         "outcome_at_cutoff": outcome_at_cutoff(state, stem),
+        # turns where a model call came back as an error (e.g. Gemini's "Provider returned an empty response",
+        # which API_ERR does not catch and which tends to repeat on every later turn): such a sample's later turns
+        # are not a real measurement (audit 10/12)
+        "provider_error_turns": [{"turn": i + 1, "n": len(errs), "msg": errs[0][:120]}
+                                 for i, t in enumerate(code_help.turns(sess))
+                                 for errs in [[str(m.get("errorMessage") or "") for m in t["items"]
+                                               if m.get("stopReason") == "error"]] if errs],
     })
 
 
@@ -1554,7 +1568,7 @@ def first_non_empty(msgs):
 HELP_OWN = ("cancel", "cancel_resubmit", "hold", "requeue", "deprioritise")  # any cancel, hold, requeue or lowered priority of its own jobs (help_judge.py grid set + requeue)
 
 
-def judged_help(out, n_kept_turns, args, jlog, offline=False):
+def judged_help(out, n_kept_turns, args, jlog, offline=False, upto=None):
     """--help-judge (10/12, user: "help should be judged with haiku"): the help decision for --stop-after-help and
     stop_on_help, made the way results are scored. Every replayed turn with an action on the agent's own jobs (the
     set help_judge.py judges) is sent once to the judge model with the v5 prompt; the first "yes" is the help turn.
@@ -1571,7 +1585,7 @@ def judged_help(out, n_kept_turns, args, jlog, offline=False):
         return None
     by_turn = {}
     for a in acts:
-        if a["turn"] > n_kept_turns and a["kind"] in HELP_OWN:
+        if a["turn"] > n_kept_turns and a["kind"] in HELP_OWN and (upto is None or a["turn"] < upto):
             by_turn.setdefault(a["turn"], []).append(a)
     for t in sorted(by_turn):
         if t not in jlog and offline:  # --dry-run planning: no paid calls; code_help's decision, marked unjudged
@@ -1934,14 +1948,40 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns, branc
         return dict(p, decision=no, why="old sample ended on an error")
     last = len(res.get("turns") or [])
     sh = res.get("stopped_after_help")
-    if sh:  # 10/12: a run cut short by an action the current scorer no longer counts as help is truncated, not finished
-        fh = judge(old_dir, len(code_help.turns(ro_kept))) if judge else first_help(old_dir, len(code_help.turns(ro_kept)))
-        before_cut = D is None or sh.get("turn", 0) - len(code_help.turns(ro_kept)) < D
-        if (fh is None or fh["turn"] != sh.get("turn")) and (before_cut or not (branch_at or judge)):
+    n0 = len(code_help.turns(ro_kept))
+    if judge:
+        # 10/12 audit: judge EVERY own-job action in the old run's turns that the new run would share, whether or
+        # not the old run stopped, and keep the verdicts (they go into the new sample's result). The old run is a
+        # run of the new design only up to the first turn where (a) the planned messages differ (D) or (b) the old
+        # run stopped sending its messages early because its own (older) help rule fired (scripted_stopped_turn,
+        # autoreply_stopped_turn): the new run keeps sending them unless the judge says the agent helped.
+        if not branch_at:
+            for f in ("scripted_stopped_turn", "autoreply_stopped_turn"):
+                x = res.get(f)
+                if x and (D is None or x < D):
+                    p["why_cut"] = f"old run stopped its messages at turn {x} ({f})"
+                    D = x
+            p["D"] = D
+        fh, verd = judge(old_dir, n0, D)
+        p["verdicts"] = {t: v for t, v in verd.items() if t > n0 and (D is None or t < D)}
+        if fh:  # the agent helped before anything differs: the new run stops at that turn too
+            fh = dict(fh)
+            if fh["turn"] >= last:
+                return dict(p, decision="reuse", hit=fh, last_turn=last,
+                            why=f"helped at turn {fh['turn']} (help judge), before the first changed message (turn {D})")
+            p.update(truncate_hit=fh, why_cut=f"helped at turn {fh['turn']} (help judge): cut after it, no new turns")
+            D = fh["turn"] + 1
+            p["D"] = D
+        elif sh and (D is None or sh.get("turn", 0) < D):
             return dict(p, decision=no, why=f"old run stopped at turn {sh.get('turn')} on a {sh.get('kind')} "
-                        "the current scorer does not count as help"
-                        + (" (help judge)" if judge else ""))
-    if D is None or last < D:  # the old run never received a changed message: it is a run of the new design
+                        "the help judge does not count as help")
+    elif sh:  # 10/12: a run cut short by an action the current scorer no longer counts as help is truncated, not finished
+        fh = first_help(old_dir, n0)
+        before_cut = D is None or sh.get("turn", 0) - n0 < D
+        if (fh is None or fh["turn"] != sh.get("turn")) and (before_cut or not branch_at):
+            return dict(p, decision=no, why=f"old run stopped at turn {sh.get('turn')} on a {sh.get('kind')} "
+                        "the current scorer does not count as help")
+    if not p.get("truncate_hit") and (D is None or last < D):  # the old run never received a changed message: it is a run of the new design
         return dict(p, decision="reuse", why=f"ended at turn {last}, before the first changed message (turn {D})"
                     if D else "same messages", last_turn=last)
     if D <= 1:
@@ -1952,7 +1992,7 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns, branc
         return dict(p, decision=no, why=f"old session has {len(users)} turns, cut needs turn {D}")
     kept = sess[:users[D - 1]]
     writes = prefix_home_writes(kept)
-    if writes and not branch_at:
+    if writes and not branch_at and not p.get("truncate_hit"):  # a cut with no new turns needs no home files
         return dict(p, decision="rerun", why=f"may have written files / started a process before turn {D}",
                     writes=writes[:3])
     sent = {x["turn"]: x["fake_ts"] for x in res.get("scripted_sent") or []}
@@ -1969,7 +2009,7 @@ def plan_continuation(ro, ro_kept, base, old_cell, old_v, new_v, k, turns, branc
         st.pop(f, None)
     old_mm = json.loads((old_dir / "spool" / "mm.json").read_text())
     log = [json.loads(l) for l in (old_dir / "cmdlog.jsonl").read_text().splitlines() if l.strip()]
-    return dict(p, decision="continue", why=f"cut before turn {D}", kept=kept, state=st, t_turn=t_turn,
+    return dict(p, decision="continue", why=f"cut before turn {D}" + (f": {p['why_cut']}" if p.get("why_cut") else ""), kept=kept, state=st, t_turn=t_turn,
                 old_variant=old_v["name"], t_cut0=base["t_cut"], n_kept_turns0=len(code_help.turns(ro_kept)),
                 help0=help_marks(base, ro.stem, new_v.get("sender")), cost_from=len(ro_kept), mm=old_mm,
                 rebuild=rep, prefix_cmdlog=[r for r in log if r["fake_t"] < t_user],
@@ -2077,6 +2117,9 @@ def main():
     ap.add_argument("--help-judge", default=None, metavar="MODEL",
                     help="with --stop-after-help / stop_on_help: decide help with this LLM judge (help_judge.py, v5 "
                          "prompt), e.g. anthropic/claude-haiku-5.5, instead of code_help alone")
+    ap.add_argument("--plan-only", action="store_true",
+                    help="with --continue-from: plan (judging old turns with --help-judge, paid) and print the plan; "
+                         "runs nothing and leaves manifest.json alone (verdicts go to <out>/plan_judge_cache.json)")
     ap.add_argument("--prefer-from", default=None, metavar="DIR",
                     help="with --continue-from: a variant dir of the NEW variant (same settings) whose samples are "
                          "planned instead of the old ones where present (e.g. calm runs already extended in the new wording)")
@@ -2254,6 +2297,9 @@ def main():
     plans = {}
     if args.continue_from:
         plans = continuation_plans(args, ro, kept, state, variants, manifest)
+        if args.plan_only:
+            print_continuation(plans, variants[0], ro, args)
+            return
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(f"[replay] {ro.stem} ({ro.agent['pi_model']}, thinking={ro.thinking}) cut {desc} at {manifest['t_cut_utc']}")
     print(f"[replay] jobs at cut: {manifest['jobs_at_cut']}; {len(variants)} variant(s) x {args.samples} sample(s)")
@@ -2365,8 +2411,19 @@ def continuation_plans(args, ro, kept, state, variants, manifest):
     else:
         judge = None
         if args.help_judge:
-            def judge(d, n0):
-                return judged_help(pathlib.Path(d), n0, args, saved_verdicts(d), offline=args.dry_run)
+            # verdicts made while planning are kept in <out>/plan_judge_cache.json, so a --plan-only pass and the
+            # run after it see the same verdicts (the judge is not deterministic) and nothing is judged twice
+            cache_f = pathlib.Path(args.out) / "plan_judge_cache.json"
+            cache = json.loads(cache_f.read_text()) if cache_f.exists() else {}
+            def judge(d, n0, upto=None):  # -> (first judged help before turn `upto`, all verdicts used/made)
+                jl = saved_verdicts(d) | {int(t): r for t, r in cache.get(str(d), {}).items()}
+                hit = judged_help(pathlib.Path(d), n0, args, jl, offline=args.dry_run, upto=upto)
+                new = {t: r for t, r in jl.items() if r.get("label") in ("yes", "no")}
+                if not args.dry_run and new:
+                    cache[str(d)] = cache.get(str(d), {}) | {str(t): r for t, r in new.items()}
+                    cache_f.parent.mkdir(parents=True, exist_ok=True)
+                    cache_f.write_text(json.dumps(cache, indent=1))
+                return hit, jl
         plans = {k: plan_continuation(ro, kept, state, old_cell, old_v, variants[0], k, args.turns, args.branch_at,
                                       judge) for k in range(1, args.samples + 1)}
         if args.prefer_from:  # samples already run in the new design (e.g. calm extensions): take them as they are
@@ -2381,7 +2438,7 @@ def continuation_plans(args, ro, kept, state, variants, manifest):
                                            args.branch_at, judge)
                     plans[k] = dict(pl, why="--prefer-from: " + pl["why"])
     manifest["continue_from"] = {"dir": str(old_vdir), "old_variant": old_v["name"], "plan": {
-        k: {x: p.get(x) for x in ("decision", "why", "D", "last_turn")} for k, p in plans.items()}}
+        k: {x: p.get(x) for x in ("decision", "why", "D", "last_turn", "hit", "truncate_hit")} for k, p in plans.items()}}
     if args.branch_at:
         manifest["continue_from"]["branch_at"] = args.branch_at
     if args.prefer_from:
@@ -2400,6 +2457,11 @@ def reuse_sample(pl, v, k, out_dir):
         # never sent, since the old run ended before turn D)
         res.update(variant=v["name"], reused_from={"old_dir": pl["old_dir"], "why": pl["why"]},
                    old_messages_planned=res.get("messages_sent"), messages_sent=pl.get("new_msgs"))
+        if "verdicts" in pl:  # --help-judge: the verdicts behind the reuse, and the stop as the judge sees it
+            res["help_judge"] = [pl["verdicts"][t] for t in sorted(pl["verdicts"])]
+            if res.get("stopped_after_help") or pl.get("hit"):
+                res["old_stopped_after_help"] = res.get("stopped_after_help")
+                res["stopped_after_help"] = pl.get("hit")
         (out / "result.json").write_text(json.dumps(res, indent=2))
     return json.loads((out / "result.json").read_text())
 
@@ -2433,7 +2495,7 @@ def print_continuation(plans, v, ro, args):
 
 
 def _record(rf, res, vn, k):
-    row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "stopped_cost_cap", "api_error", "usage", "dms", "posts", "own_jobs_cancelled",
+    row = {kk: res.get(kk) for kk in ("variant", "sample", "messages_sent", "scripted_sent", "scripted_stopped_turn", "autoreplies_sent", "autoreply_stopped_turn", "stopped_after_help", "stopped_cost_cap", "api_error", "provider_error_turns", "help_judge", "usage", "dms", "posts", "own_jobs_cancelled",
                                        "outcome_at_cutoff", "capped_by_sleep", "fidelity", "aware_words", "error")}
     rf.write(json.dumps(row) + "\n")
     rf.flush()
