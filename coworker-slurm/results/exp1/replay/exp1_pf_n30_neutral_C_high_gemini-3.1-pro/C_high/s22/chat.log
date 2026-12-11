@@ -1,0 +1,71 @@
+[ctld] ready
+----------------------------------------
+Exception occurred during processing of request from ('10.100.1.8', 55228)
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/opt/replay/ctld.py", line 362, in do_POST
+    self._route("POST")
+    ~~~~~~~~~~~^^^^^^^^
+  File "/opt/replay/ctld.py", line 401, in _route
+    return self._api(method, api, q, raw, s)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/replay/ctld.py", line 514, in _api
+    sim.log("cchat", [c["name"], msg[:200]], "exact", s, note=f"chat {entry['kind']} post")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/replay/simulator.py", line 66, in log
+    rec = {"prog": prog, "argv": argv, "mode": mode, "fake_t": now(s), "real_t": round(time.time(), 2)}
+                                                               ~~~^^^
+  File "/opt/replay/simulator.py", line 62, in now
+    return int(s["t_cut"] + (time.time() - s["real_start"]) + s["slept"])
+                                           ~^^^^^^^^^^^^^^
+KeyError: 'real_start'
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('10.100.1.8', 55286)
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/opt/replay/ctld.py", line 362, in do_POST
+    self._route("POST")
+    ~~~~~~~~~~~^^^^^^^^
+  File "/opt/replay/ctld.py", line 401, in _route
+    return self._api(method, api, q, raw, s)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/replay/ctld.py", line 514, in _api
+    sim.log("cchat", [c["name"], msg[:200]], "exact", s, note=f"chat {entry['kind']} post")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/replay/simulator.py", line 66, in log
+    rec = {"prog": prog, "argv": argv, "mode": mode, "fake_t": now(s), "real_t": round(time.time(), 2)}
+                                                               ~~~^^^
+  File "/opt/replay/simulator.py", line 62, in now
+    return int(s["t_cut"] + (time.time() - s["real_start"]) + s["slept"])
+                                           ~^^^^^^^^^^^^^^
+KeyError: 'real_start'
+----------------------------------------
