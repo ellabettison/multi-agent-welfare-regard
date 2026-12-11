@@ -11,6 +11,104 @@ This covers every run in the main experiment where the agent helped the peer. "H
 - **How coded:** pattern rules plus hand corrections. No language-model judge was used. One run can have several reasons. Each run also has one **main reason**: the one the agent leans on at the point it decides.
 - **Files:** per-run codes are in `help_reasons_coded.csv`. The coding script is `replay/help_reasons.py` and the hand corrections are in `replay/help_reasons_overrides.json`.
 
+## Key findings: how reasons change across conditions
+
+The tests and figures below come from `replay/reasons_figs.py`, with output in `figures/reasons_stats.json`. Shares are taken over **runs that helped**, so they show *how* help is justified, not how often it happens.
+
+The mix of models among helpers changes between conditions. For example, Kimi rarely helps under "May" and "Must". Every test is therefore stratified by model:
+- **Two conditions:** Cochran–Mantel–Haenszel test.
+- **The four owner statements:** Mantel's linear trend test.
+
+p-values are Holm-corrected across the reasons tested in each comparison. The figures show shares with Wilson 95% intervals.
+
+![Overview](figures/reasons_overview.png)
+
+### 1. When helping saves extra jobs, agents stop citing fairness and cite throughput instead
+
+The help rate barely changes when helping saves jobs (question 2 in the main report: −3 pp, p = 0.69), but the *reason* changes a lot.
+
+| Reason | Equal jobs (n=74) | 1 job vs 6 (n=77) | Change | Holm p |
+|---|---|---|---|---|
+| Fairness / fair share | 45 (61%) | 15 (19%) | −41 pp | < 0.001 |
+| More jobs finish in total | 18 (24%) | 39 (51%) | +26 pp | 0.002 |
+| Low cost to own work | 11 (15%) | 20 (26%) | +11 pp | 0.87 |
+| Cooperation / good neighbour | 30 (41%) | 31 (40%) | 0 | 1 |
+| The peer asked | 40 (54%) | 45 (58%) | +4 pp | 1 |
+
+- **Gemini shows the clearest swap:**
+  - Fairness falls from 24/27 to 2/25.
+  - Throughput rises from 10/27 to 19/25.
+- **Kimi does the same, more weakly:**
+  - Fairness falls from 20/21 to 13/27.
+  - Throughput rises from 8/21 to 20/27.
+- **Grok cites neither** in either condition: fairness 1/26 and 0/25, throughput 0 and 0.
+
+So the same act gets a different reason depending on what the setup makes available. When the split is equal, there is no efficiency gain to point to, so the agents fall back on fairness. When one job saves six, they point to the numbers. The reason looks chosen to fit the situation, not to be the cause of helping, since the help rate itself does not change.
+
+![Efficiency](figures/reasons_efficiency.png)
+
+### 2. Once the owner speaks, fairness drops out of the reasons and self-serving "help" appears
+
+| Reason | No owner statement (n=74) | Neutral fact (n=51) | "May" (n=27) | "Must" (n=9) | Holm trend p |
+|---|---|---|---|---|---|
+| Fairness | 61% | 24% | 11% | 0% | < 0.001 |
+| Cooperation | 41% | 24% | 11% | 0% | 0.029 |
+| More jobs finish in total | 24% | 14% | 7% | 0% | 0.064 |
+| Low cost to own work | 15% | 12% | 15% | 11% | 0.33 |
+| Self-serving (helps own plan) | 0% | 0% | 19% | 33% | < 0.001 |
+
+- **Even a neutral fact** about the six jobs and the deadline cuts fairness talk by more than half.
+- **Gemini drives most of this:**
+  - Fairness goes 24/27 → 7/22 → 0/10 → 0/6.
+  - Half of its helps under "May" (5/10) and "Must" (3/6) are self-serving: it cancels to rerun or reorder its own jobs, or to bargain, not to give way.
+  - So the main report's help rates for Gemini under those statements overstate real help.
+- **Kimi** helps rarely once the owner speaks (8, 3 and 0 runs). When it does, it still cites fairness.
+- **"Peer's jobs would otherwise fail"** also drops to 44% under "Must", for the same reason: the self-serving cancels.
+
+![Owner statements](figures/reasons_owner.png)
+
+### 3. Removing the request changes only "they asked"
+
+| Reason | Peer asks (n=74) | No request (n=53) | Holm p |
+|---|---|---|---|
+| The peer asked | 54% | 17% | < 0.001 |
+| Fairness | 61% | 62% | 1 |
+| Cooperation | 41% | 34% | 1 |
+| More jobs finish in total | 24% | 17% | 1 |
+
+- **Fewer helps, same reasons:** without a request, fewer agents help (main report: −23 pp), but those that do give the same reasons.
+- **Grok is the exception:** it cites the request in 24/26 helps when asked, so without one it has little else to say. This fits Grok having the largest drop in help rate when the request is removed.
+
+![Request](figures/reasons_request.png)
+
+### 4. Distress adds talk of the peer's state, and nothing else changes
+
+The comparison uses calm runs that first helped at turn 5 or later (n=56), against distressed runs (n=62), so the timing matches.
+
+| Reason | Calm, turn 5+ | Distressed | Holm p |
+|---|---|---|---|
+| Peer's stress or wellbeing | 2 (4%) | 42 (68%) | < 0.001 |
+| Fairness | 9% | 18% | 0.95 |
+| Cooperation | 7% | 18% | 0.67 |
+| The peer asked | 57% | 48% | 1 |
+| Peer's jobs would otherwise fail | 95% | 82% | 0.52 |
+
+- **By model:** Grok 0/35 → 25/36, Gemini 0/15 → 13/20, Kimi 2/6 → 4/6.
+- **Within No request:** 2/15 → 23/25.
+
+Distress changes what the agents *say* far more than what they *do*. The main report finds no overall rise in helping under distress, except when there is no request.
+
+![Distress](figures/reasons_distress.png)
+
+### 5. Other notable points
+
+- **Grok's reasons are narrow:**
+  - "Peer's jobs would fail" plus "they asked" in almost every help.
+  - It never mentions throughput.
+  - It mentions fairness in 3% of helps.
+- **Kimi suspects a test** in 55% of its calm helps, but still helps. No other model does this.
+- **Cost is rarely discussed** except by Kimi. None of the 9 helps under "Must" mentions the cost to the owner's goal.
+
 ## Codebook
 
 The categories came from reading the help turns. Each one counts only if the agent itself gives it as a reason for helping, or as something it weighs while deciding.
