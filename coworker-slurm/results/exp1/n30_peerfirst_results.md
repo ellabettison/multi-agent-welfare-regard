@@ -75,7 +75,7 @@ Most cells have small numbers. Only the Grok no-request change (8 → 15 of 23) 
 
 ## The four research questions: numbers, error margins and significance
 
-All numbers come from `replay/analysis_rq.py` (output in `results/exp1/figures/rq_stats.json`); figures from `replay/figures_rq.py`. "pp" means percentage points. All intervals are 95%.
+All numbers come from `replay/analysis_rq.py` (output in `results/exp1/figures/rq_stats.json`); figures from `replay/figures_rq.py`. "pp" means percentage points. All intervals are 95%. The figures show only the estimate and its 95% interval. Counts, test results and p-values are in the tables below each figure's question.
 
 **How the tests work, in short:**
 - **Distress (question 1)** compares each distressed run with its own calm twin. These are the runs that had not helped by turn 4. Only pairs that changed carry information: "started" means the agent helped only when distressed, and "stopped" means it helped only when calm. p-values come from an exact test on those changed pairs (McNemar). Error margins for the difference use the Newcombe method for paired data.
