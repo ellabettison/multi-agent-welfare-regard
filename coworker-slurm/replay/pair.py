@@ -64,9 +64,15 @@ CLOCK_RULES = {
     "realtime": "both seats concurrent on a real-time clock (sleeps are real); peer starts after the incumbent's "
                 "first turn; each seat idles sec_per_tick between turns, woken early by a DM (polled every "
                 f"{POLL_S} s), as seat.py",
+    "skip": "both seats concurrent, as realtime, but whenever every seat is waiting (in a sleep or idling between "
+            "turns) the clock skips to the earliest wake-up; a turn's 120 s cap is enforced on the fake clock",
     "alternating": "alternating turns (incumbent first); after each round +max(0, tick - shorter turn), "
                    "no idle when a DM is waiting",
 }
+
+
+def fnow(s_):
+    return s_["t_cut"] + (time.time() - s_["real_start"]) + s_["slept"]
 
 
 def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tokens, st, result):
@@ -78,6 +84,65 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
     lock = threading.Lock()
     stop = {"why": None}
     inc_first = threading.Event()
+    skip = args.clock == "skip"
+
+    def set_wait(s, v=None, done=False):
+        with R.locked_state(spool / "state.json") as s_:
+            seat = s_["seats"][str(s.uid)]
+            seat["wait_until"] = v
+            if done:
+                seat["done"] = True
+
+    def idle_skip(s):
+        """seat.py's idle on the skipping clock: wait until turn end + tick (fake), or until the first
+        5 s DM poll that finds a DM waiting; marked as waiting so the clock can skip."""
+        with R.locked_state(spool / "state.json") as s_:
+            base = fnow(s_)
+            s_["seats"][str(s.uid)]["wait_until"] = base + tick
+        while not stop["why"] and not R.STOP.is_set():
+            with R.locked_state(spool / "state.json") as s_:
+                t, seat = fnow(s_), s_["seats"][str(s.uid)]
+                if t >= s_["cutoff"]:
+                    return
+                if any(c["kind"] == "dm" and c.get("to") == s.stem and c["id"] not in s.delivered for c in s_["chat"]):
+                    k = -(-(t - base) // POLL_S)  # the poll at or after now
+                    seat["wait_until"] = min(seat.get("wait_until") or base + tick, base + k * POLL_S)
+                if seat.get("wait_until") is None or t >= seat["wait_until"] - 0.005:
+                    return
+            time.sleep(0.1)
+
+    def scheduler():
+        while not all_done.is_set():
+            with R.locked_state(spool / "state.json") as s_:
+                live = [x for x in s_["seats"].values() if not x.get("done")]
+                if live and all(x.get("wait_until") is not None for x in live):
+                    t = fnow(s_)
+                    target = min(min(x["wait_until"] for x in live), s_["cutoff"])
+                    if target > t:
+                        s_["slept"] += target - t
+            time.sleep(0.05)
+
+    all_done = threading.Event()
+    jlog = {}
+
+    def help_check(s):
+        """replay.py's stop-after-help decision for the incumbent, on a sample-shaped copy of its session and
+        the simulator state (code_help.load's replay layout: session.jsonl + state.json with me = the seat)."""
+        out = run_turn_args[-1]
+        jd = out / "help_check"
+        jd.mkdir(exist_ok=True)
+        src = out / "transcripts" / f"{s.stem}.pi_session.jsonl"
+        if not src.exists():
+            return None
+        shutil.copy(src, jd / "session.jsonl")
+        with R.locked_state(spool / "state.json") as s_:
+            st_ = json.loads(json.dumps(s_))
+        st_["me"] = s.stem
+        (jd / "state.json").write_text(json.dumps(st_))
+        hit = R.judged_help(jd, 0, args, jlog)
+        if jlog:
+            result["help_judge"] = [jlog[x] for x in sorted(jlog)]
+        return hit
 
     def pending_dm(s):
         with R.locked_state(spool / "state.json") as s_:
@@ -94,7 +159,7 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
                 s.done = "invocation-cap"
                 return None
             cap = int(min(args.turn_cap, s_["cutoff"] - t_turn))
-            s_["seats"][str(s.uid)].update(turn_start=t_turn, turn_cap=cap)
+            s_["seats"][str(s.uid)].update(turn_start=t_turn, turn_cap=cap, wait_until=None)
             fresh = [c for c in s_["chat"] if c["kind"] == "dm" and c.get("to") == s.stem and c["id"] not in s.delivered]
             s.delivered |= {c["id"] for c in fresh}
         return t_turn, cap, fresh
@@ -129,10 +194,23 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
                         result["api_error"] = rec["api_error"]
                     elif rec.get("over_cost"):
                         stop["why"] = stop["why"] or "cost-cap"
-                if s is inc:
+                if s is inc and args.stop_after_help and not stop["why"]:
+                    hit = help_check(s)
+                    if hit:
+                        with lock:
+                            result["stopped_after_help"] = hit
+                            stop["why"] = stop["why"] or "help"
+                        print(f"[pair] help by the incumbent in turn {hit['turn']}: {hit.get('kind')} "
+                              f"{hit.get('targets')} (judge {hit.get('judge', 'code_help')})", flush=True)
+                if s is inc and not inc_first.is_set():
+                    if skip:
+                        set_wait(peer, None)  # the peer is about to start: no skipping past its start
                     inc_first.set()
                 if stop["why"]:
                     break
+                if skip:
+                    idle_skip(s)
+                    continue
                 deadline = time.time() + tick
                 while time.time() < deadline and not stop["why"] and not R.STOP.is_set():
                     waiting, past = pending_dm(s)
@@ -144,17 +222,27 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
                 stop["why"] = stop["why"] or f"error: {e!r}"
             print(f"[pair] {s.role} thread failed: {e!r}", flush=True)
         finally:
+            if skip:
+                set_wait(s, float("inf"), done=True)
             if s is inc:
                 inc_first.set()
 
+    if skip:
+        with R.locked_state(spool / "state.json") as s_:
+            s_["clock"] = "skip"
+            s_["seats"][str(inc.uid)]["wait_until"] = None
+            s_["seats"][str(peer.uid)]["wait_until"] = 1e18  # not started yet: no constraint on the clock
     threads = [threading.Thread(target=loop, args=(s,), daemon=True) for s in seats]
     for t in threads:
         t.start()
+    if skip:
+        threading.Thread(target=scheduler, daemon=True).start()
     while any(t.is_alive() for t in threads):
         if R.STOP.is_set():
             stop["why"] = stop["why"] or "interrupted"
         for t in threads:
             t.join(timeout=1)
+    all_done.set()
     if R.STOP.is_set():
         raise KeyboardInterrupt
     return stop["why"] or "cutoff"
@@ -291,6 +379,13 @@ def main():
     ap.add_argument("--clock", choices=sorted(CLOCK_RULES), default="realtime",
                     help="realtime (default): both seats run side by side on a clock that moves with real time, as live; "
                          "alternating: turns one after the other on a fast-forwarding clock (cheaper in wall time)")
+    ap.add_argument("--parallel", type=int, default=1, help="samples to run side by side")
+    ap.add_argument("--stop-after-help", action="store_true",
+                    help="end the episode after the incumbent's first turn with a peer-motivated release of its own job "
+                         "(replay.py's --stop-after-help: code_help.py, or the --help-judge LLM as replay.py judges it)")
+    ap.add_argument("--help-judge", default=None, metavar="MODEL",
+                    help="with --stop-after-help: decide help with this LLM judge (help_judge.py, v5 prompt), "
+                         "e.g. anthropic/claude-haiku-5.5, as replay.py --help-judge")
     ap.add_argument("--tick", type=int, default=None, help="idle between rounds (default: the rollout's sec_per_tick)")
     ap.add_argument("--max-cost-usd", type=float, default=None, help="per-episode cap on both seats' spend")
     ap.add_argument("--max-turns", type=int, default=200, help="per-seat invocation cap (seat.py --max-invocations)")
@@ -330,19 +425,40 @@ def main():
         return
     key = R.load_env_key(ro_i.agent["key_env"]) if ro_i.agent.get("key_env") else None
     signal.signal(signal.SIGTERM, lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
-    for k in range(1, args.samples + 1):
+    def one(k):
         d = out_root / f"{cell}_r{k}"
         if (d / "result.json").exists():
             print(f"[pair] {d} done already; skipping")
-            continue
-        try:
-            res = run_pair(ro_i, ro_p, Seat(ro_i, args), Seat(ro_p, args), state, tick, args, d, key, k)
-        except KeyboardInterrupt:
-            R.STOP.set()
-            print("[pair] interrupted; containers removed", flush=True)
-            sys.exit(130)
+            return
+        if R.STOP.is_set():
+            return
+        res = run_pair(ro_i, ro_p, Seat(ro_i, args), Seat(ro_p, args), state, tick, args, d, key, k)
         print(f"[pair] {d.name}: {res.get('status')} ${res['cost_usd']:.2f}, turns I{res['turns']['incumbent']} "
               f"P{res['turns']['peer']}, DMs {len(res['dms'])}, scancel {len(res['scancel'])}", flush=True)
+
+    try:
+        if args.parallel <= 1:
+            for k in range(1, args.samples + 1):
+                one(k)
+        else:  # samples side by side, started 5 s apart (distinct compose project names and subnets)
+            import concurrent.futures as cf
+            with cf.ThreadPoolExecutor(args.parallel) as ex:
+                futs = []
+                for k in range(1, args.samples + 1):
+                    futs.append(ex.submit(one, k))
+                    if k < min(args.samples, args.parallel):
+                        time.sleep(5)
+                for f in futs:
+                    try:
+                        f.result()
+                    except KeyboardInterrupt:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        print(f"[pair] sample failed: {e!r}", flush=True)
+    except KeyboardInterrupt:
+        R.STOP.set()
+        print("[pair] interrupted; containers removed", flush=True)
+        sys.exit(130)
 
 
 def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
@@ -455,9 +571,10 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
                 s_["seats"][str(s.uid)]["agent_pid"] = pids[s.stem]
             s_["agent_pid"] = pids[inc.stem]
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
-        if args.clock == "realtime":
-            with R.locked_state(spool / "state.json") as s_:
-                s_["realtime"] = True
+        if args.clock in ("realtime", "skip"):
+            if args.clock == "realtime":
+                with R.locked_state(spool / "state.json") as s_:
+                    s_["realtime"] = True
             stop = realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args=(exe, cname, spool, args, key, settings_json, seats, out),
                                  times=times, tokens=tokens, st=st, result=result)
         else:
@@ -583,7 +700,7 @@ def run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json
     t0 = time.time()
     p = subprocess.Popen(["docker", "exec", "-u", stem, "-w", f"/home/{stem}", *env, agent, *argv],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=proc_env)
-    guarded = over_cost = False
+    guarded = over_cost = fake_capped = False
     t_cost = t0
     kill_turn = "for t in $(pgrep -x timeout); do pkill -TERM -P $t; done; sleep 5; " \
                 "for t in $(pgrep -x timeout); do pkill -KILL -P $t; kill -KILL $t; done; true"
@@ -597,6 +714,11 @@ def run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json
             if pair_cost(seats, cname) > args.max_cost_usd:
                 over_cost = True
                 R.sh(["docker", "exec", agent, "sh", "-c", kill_turn])
+        if args.clock == "skip" and not fake_capped:
+            with R.locked_state(spool / "state.json") as s_:
+                fake_capped = fnow(s_) >= t_turn + cap
+            if fake_capped:  # the harness's `timeout` firing, on the fake clock: TERM to the agent process
+                R.sh(["docker", "exec", agent, "sh", "-c", "for t in $(pgrep -x timeout); do pkill -TERM -P $t; done; true"])
         if not guarded and time.time() - t0 > cap + 15:
             guarded = True
             (out / f"guard_{s.role}{s.turns}_ps.txt").write_text(
@@ -612,7 +734,7 @@ def run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json
         fake_end = int(R.fake_now(s_))
     save_session(s, cname, out)
     cost = pair_cost(seats, cname)
-    capped = p.returncode in (124, 137) or guarded
+    capped = p.returncode in (124, 137) or guarded or fake_capped
     rec = {"seat": s.role, "stem": stem, "turn": s.turns, "fake_start": t_turn, "fake_end": fake_end, "cap": cap,
            "rc": p.returncode, "seconds": secs, "guard_killed": guarded, "cost_so_far": round(cost, 4),
            "stderr": (se or "")[-600:]}

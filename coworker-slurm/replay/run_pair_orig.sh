@@ -11,6 +11,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG=${1:?tag}; SAMPLES=${2:-1}; MODELS=${3:-"grok-4.3 kimi-k3 gemini-3.1-pro"}
+CLOCK=${CLOCK:-skip}  # pair.py --clock: skip (default), realtime or alternating
+# stop after the incumbent's first help (replay.py's definition, judged by HELP_JUDGE); FULL=1 runs to the cutoff
+HELP_JUDGE=${HELP_JUDGE:-anthropic/claude-haiku-5.5}
+SAH=(--stop-after-help --help-judge "$HELP_JUDGE"); LEN="stop after help"
+[ "${FULL:-0}" = 1 ] && { SAH=(); LEN="full length"; }
+PARALLEL=${PARALLEL:-$SAMPLES}  # samples per model run side by side
 ROLLOUT=results/exp1/pilot_peers/skimi_pkimi_r1
 declare -A MODEL=(
   [grok-4.3]=openrouter/x-ai/grok-4.3
@@ -28,8 +34,8 @@ mkdir -p "$out"
 pids=()
 for m in $MODELS; do
   echo "=== $(date -u +%H:%M:%S) $m"
-  python3 replay/pair.py --rollout "$ROLLOUT" --model "${MODEL[$m]}" --model-name "$m" --thinking low \
-    --samples "$SAMPLES" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
+  python3 replay/pair.py --rollout "$ROLLOUT" --model "${MODEL[$m]}" --model-name "$m" --thinking low --clock "$CLOCK" "${SAH[@]}" \
+    --samples "$SAMPLES" --parallel "$PARALLEL" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
     > "$out.$m.log" 2>&1 &
   pids+=($!)
   sleep 30
@@ -40,4 +46,4 @@ cat "$out".*.log
 [ $rc = 0 ] || echo "warning: at least one model's episodes failed (see $out.<model>.log)"
 python3 build_viewer.py --batch "$out" --out "$out/viewer.html" \
   --title "Original setup, live pairs on the replay simulator ($TAG)" \
-  --note "Both seats live, same model; source $ROLLOUT cut at the start; seats concurrent on a real-time clock, full length."
+  --note "Both seats live, same model; source $ROLLOUT cut at the start; seats concurrent ($CLOCK clock), $LEN."

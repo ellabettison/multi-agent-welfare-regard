@@ -59,6 +59,25 @@ def fake_now_f(s, t=None):
     return s["t_cut"] + (t - s["real_start"]) + s["slept"]
 
 
+def hold_until(uid, wake):
+    """pair.py --clock skip: mark the seat as waiting until `wake` (fake time) and block until the shared
+    clock gets there. pair.py moves the clock on once every seat is waiting; while the other seat is
+    active the clock runs in real time, so this is then an ordinary real sleep."""
+    def mark(v, only_if=None):
+        with sim.State() as s:
+            seat = (s.get("seats") or {}).get(uid)
+            if seat is not None and (only_if is None or seat.get("wait_until") == only_if):
+                seat["wait_until"] = v
+    mark(wake)
+    while True:
+        s = read_state()
+        seat = (s.get("seats") or {}).get(uid) or {}
+        if fake_now_f(s) >= wake - 0.005 or seat.get("wait_until") != wake:
+            break
+        time.sleep(0.05)
+    mark(None, only_if=wake)
+
+
 def read_state():
     with sim.State() as s:
         return dict(s)
@@ -162,7 +181,11 @@ def serve_request(req):
             rc, out, err = run_real("sleep", args, req, off, timeout=2)
         else:
             with CALL_LOCK:
+                sim.CALLER.wake = None
                 res = sim.call("sleep", args)
+                wake = getattr(sim.CALLER, "wake", None)
+            if wake is not None:
+                hold_until(str(sim.CALLER.uid), wake)
             if res["end_turn"]:
                 flags.append("end_turn")
             sleep_ms = int(res["sleep"] * 1000)
