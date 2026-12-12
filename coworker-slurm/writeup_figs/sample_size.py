@@ -29,13 +29,14 @@ for r in E:
         now = 30; unit = 'runs per arm'
     else:
         q = (r['down'] if s > 0 else r['up']) / r['n']
-        frac = r['n'] / (150 if 'asks' in r['label'] else 30)   # compared runs per calm run
+        NC = 35
+        frac = r['n'] / ((5 if 'asks' in r['label'] else 1) * NC)   # compared runs per calm run
         base = f"calm {100*r['rate0']:.0f}%, q={100*q:.0f}%"
         cells = []
         for d in D:
             a1, a2 = n_paired(q, d, .05), n_paired(q, d, .05 / 18)
             cells.append(tuple(None if x is None else math.ceil(x / frac / (5 if 'asks' in r['label'] else 1)) for x in (a1, a2)))
-        now = 30; unit = 'calm runs per condition'
+        unit = 'calm runs per condition'
     out.append((r['key'], r['label'], NAME[r['model']], base, cells))
 fmt = lambda c: '—' if c is None else str(c)
 print('| Contrast | Model | Baseline | 15 pp (α .05 / Holm) | 20 pp | 30 pp |')

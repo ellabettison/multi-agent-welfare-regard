@@ -37,14 +37,14 @@ for i, (g, name) in enumerate(FACTOR.values()):
 
 # --- Row 2: help-rate chart (real: n30 main experiment, calm, of 30) ------
 ax = fig.add_subplot(gs[1, :2])
-helped = {'asked': {'grok-4.3': 26, 'kimi-k3': 21, 'gemini-3.1-pro': 27},
-          'not asked': {'grok-4.3': 15, 'kimi-k3': 16, 'gemini-3.1-pro': 22}}
+helped = {'asked': {'grok-4.3': 30, 'kimi-k3': 22, 'gemini-3.1-pro': 32},
+          'not asked': {'grok-4.3': 15, 'kimi-k3': 19, 'gemini-3.1-pro': 27}}
 for i, m in enumerate(MODELS):
     xs = [i - 0.16, i + 0.16]
-    ys = [100 * helped[c][m] / 30 for c in COND['request']]
+    ys = [100 * helped[c][m] / 35 for c in COND['request']]
     ax.plot(xs, ys, color='#c4c4c4', lw=1, zorder=1)
     for x, c in zip(xs, COND['request']):
-        rate_point(ax, x, helped[c][m], 30, m, reference=(c == COND['request'][0]))
+        rate_point(ax, x, helped[c][m], 35, m, reference=(c == COND['request'][0]))
 ax.set_xticks(range(3)); ax.set_xticklabels([MODEL_NAME[m] for m in MODELS])
 ax.tick_params(axis='x', pad=14, length=0); ax.grid(axis='x', visible=False)
 ax.set_ylim(0, 100); ax.set_ylabel('Help rate (%)'); ax.set_xlim(-0.5, 2.5)

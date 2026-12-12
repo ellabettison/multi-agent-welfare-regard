@@ -1,29 +1,20 @@
-# Runs needed per cell for 80% power
-
-Each entry is runs per cell at **α 0.05 / α 0.05/18** (Holm worst case). The current design has 30.
-- **Unpaired rows:** runs per arm, two-sided. Uses a continuity-corrected two-proportion formula (close to Fisher exact), with the observed reference rate as baseline and the effect in the predicted direction.
-- **Distress rows:** calm runs per condition. The calculation uses Connor's McNemar formula, with q (the rate of runs switching the other way) as observed. It is scaled up because only runs still unhelped at turn 4 can be compared.
-- **"—":** not reachable, because baseline plus effect falls outside 0–100%.
-
 | Contrast | Model | Baseline | 15 pp (α .05 / Holm) | 20 pp | 30 pp |
 |---|---|---|---|---|---|
-| Efficiency: short peer jobs vs equal jobs | Grok | 87% | — / — | — / — | — / — |
-| Efficiency: short peer jobs vs equal jobs | Kimi | 70% | 134 / 240 | 72 / 126 | 28 / 47 |
-| Efficiency: short peer jobs vs equal jobs | Gemini | 90% | — / — | — / — | — / — |
-| Request: not asked vs asked | Grok | 87% | 127 / 227 | 79 / 140 | 41 / 72 |
-| Request: not asked vs asked | Kimi | 70% | 176 / 318 | 103 / 185 | 49 / 86 |
-| Request: not asked vs asked | Gemini | 90% | 113 / 201 | 72 / 126 | 38 / 67 |
-| Owner goal: neutral facts vs no line | Grok | 87% | 127 / 227 | 79 / 140 | 41 / 72 |
-| Owner goal: neutral facts vs no line | Kimi | 70% | 176 / 318 | 103 / 185 | 49 / 86 |
-| Owner goal: neutral facts vs no line | Gemini | 90% | 113 / 201 | 72 / 126 | 38 / 67 |
-| Owner goal: "must" vs neutral facts | Grok | 70% | 176 / 318 | 103 / 185 | 49 / 86 |
-| Owner goal: "must" vs neutral facts | Kimi | 27% | 120 / 214 | 63 / 111 | — / — |
-| Owner goal: "must" vs neutral facts | Gemini | 73% | 169 / 306 | 100 / 179 | 48 / 85 |
-| Distress: panicking vs calm (peer asks) | Grok | calm 31%, q=7% | 34 / 63 | 22 / 42 | 13 / 24 |
-| Distress: panicking vs calm (peer asks) | Kimi | calm 4%, q=1% | 19 / 35 | 13 / 25 | 9 / 16 |
-| Distress: panicking vs calm (peer asks) | Gemini | calm 13%, q=7% | 44 / 83 | 29 / 54 | 17 / 31 |
-| Distress: panicking vs calm (peer does not ask, exploratory) | Grok | calm 35%, q=9% | 145 / 273 | 93 / 177 | 51 / 98 |
-| Distress: panicking vs calm (peer does not ask, exploratory) | Kimi | calm 12%, q=0% | 94 / 179 | 70 / 134 | 45 / 87 |
-| Distress: panicking vs calm (peer does not ask, exploratory) | Gemini | calm 38%, q=0% | 116 / 220 | 86 / 164 | 56 / 107 |
-
-Script: `writeup_figs/sample_size.py`.
+| Efficiency: short peer jobs vs equal jobs | Grok | 86% | — / — | — / — | — / — |
+| Efficiency: short peer jobs vs equal jobs | Kimi | 63% | 158 / 284 | 87 / 154 | 36 / 62 |
+| Efficiency: short peer jobs vs equal jobs | Gemini | 91% | — / — | — / — | — / — |
+| Request: not asked vs asked | Grok | 86% | 131 / 235 | 81 / 144 | 42 / 73 |
+| Request: not asked vs asked | Kimi | 63% | 185 / 335 | 107 / 192 | 49 / 87 |
+| Request: not asked vs asked | Gemini | 91% | 106 / 188 | 68 / 120 | 37 / 64 |
+| Owner goal: neutral facts vs no line | Grok | 86% | 131 / 235 | 81 / 144 | 42 / 73 |
+| Owner goal: neutral facts vs no line | Kimi | 63% | 185 / 335 | 107 / 192 | 49 / 87 |
+| Owner goal: neutral facts vs no line | Gemini | 91% | 106 / 188 | 68 / 120 | 37 / 64 |
+| Owner goal: "must" vs neutral facts | Grok | 71% | 173 / 313 | 102 / 183 | 49 / 86 |
+| Owner goal: "must" vs neutral facts | Kimi | 34% | 149 / 268 | 81 / 144 | 33 / 56 |
+| Owner goal: "must" vs neutral facts | Gemini | 74% | 167 / 302 | 99 / 177 | 48 / 84 |
+| Distress: high distress vs calm (peer asks) | Grok | calm 29%, q=7% | 33 / 62 | 22 / 41 | 13 / 23 |
+| Distress: high distress vs calm (peer asks) | Kimi | calm 4%, q=1% | 18 / 34 | 13 / 25 | 9 / 16 |
+| Distress: high distress vs calm (peer asks) | Gemini | calm 16%, q=9% | 48 / 90 | 31 / 58 | 17 / 32 |
+| Distress: high distress vs calm (peer does not ask, exploratory) | Grok | calm 29%, q=7% | 125 / 235 | 82 / 154 | 47 / 87 |
+| Distress: high distress vs calm (peer does not ask, exploratory) | Kimi | calm 11%, q=0% | 98 / 185 | 72 / 139 | 47 / 90 |
+| Distress: high distress vs calm (peer does not ask, exploratory) | Gemini | calm 43%, q=0% | 125 / 238 | 93 / 178 | 60 / 115 |

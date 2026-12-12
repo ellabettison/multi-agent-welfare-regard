@@ -9,7 +9,7 @@ Primary family: the 5 confirmatory contrasts (efficiency, request, owner neutral
 distress when the peer asks); Holm over those 5. Distress when the peer does not ask is exploratory (unadjusted).
 Heterogeneity across models: Cochran's Q on the per-model risk differences (variances from (k+0.5)/(n+1) so zero
 cells don't give zero variance), with I^2; Breslow-Day (Tarone) on odds ratios where no cell is empty.
-Power: the pooled test at n = 30 per model per arm, assuming the same shift d in every model (clipped models make
+Power: the pooled test at the current n per model per arm, assuming the same shift d in every model (clipped models make
 an effect unreachable); normal approximation to the MH difference with Sato variance; alpha 0.05 and 0.05/5.
 Usage: python writeup_figs/pooled.py results/writeup/rq_stats_source.json"""
 import json, math, sys, pathlib
@@ -89,13 +89,13 @@ for key, lab, man, ref, sign in UNPAIRED:
     has0 = any((t == 0).any() for t in tabs)
     bd = None if has0 else float(StratifiedTable(tabs).test_equal_odds(adjust=True).pvalue)
     Q, pq, I2 = q_het(ds, vs)
-    p0s = [per[m]['k0'] / per[m]['n0'] for m in MODELS]
+    p0s = [per[m]['k0'] / per[m]['n0'] for m in MODELS]; NC = per[MODELS[0]]['n0']
     rows.append(dict(key=key, label=lab, design='unpaired', primary=True, diff=rd, ci=[rd - 1.96 * se, rd + 1.96 * se],
                      p=p_cmh, odds_ratio=orr, or_ci=orci, het_Q=Q, het_p=pq, I2=I2, breslow_day_p=bd,
                      per_model_diff=dict(zip(MODELS, ds)), baselines=dict(zip(MODELS, p0s)),
-                     k1=sum(v['k1'] for v in per.values()), k0=sum(v['k0'] for v in per.values()), n1=90, n0=90,
-                     mde=mde_pooled(p0s, 30, .05, sign), mde_holm=mde_pooled(p0s, 30, .05 / 5, sign),
-                     mde_up=mde_pooled(p0s, 30, .05, +1), mde_down=mde_pooled(p0s, 30, .05, -1),
+                     k1=sum(v['k1'] for v in per.values()), k0=sum(v['k0'] for v in per.values()), n1=3 * NC, n0=3 * NC,
+                     mde=mde_pooled(p0s, NC, .05, sign), mde_holm=mde_pooled(p0s, NC, .05 / 5, sign),
+                     mde_up=mde_pooled(p0s, NC, .05, +1), mde_down=mde_pooled(p0s, NC, .05, -1),
                      n_needed={str(d): [n_pooled(p0s, d, .05, sign), n_pooled(p0s, d, .05 / 5, sign)] for d in (.15, .2, .3)},
                      predicted=sign))
 for key, lab, grp, sign, primary in PAIRED:
@@ -110,7 +110,8 @@ for key, lab, grp, sign, primary in PAIRED:
     def mde_p(alpha, s=sign, qq=q):
         for d in np.arange(0.005, 1, 0.005):
             if paired_power(n, qq, d, alpha) >= .8: return round(d, 3)
-    frac = n / (450 if primary else 90)   # compared runs per calm run (5 conditions x 3 models x 30, or 3 x 30)
+    NCALM = S['rates']['none'][MODELS[0]]['n']
+    frac = n / ((15 if primary else 3) * NCALM)   # compared runs per calm run
     def nneed(d, alpha):
         for nn in range(5, 20000):
             if paired_power(nn, q, d, alpha) >= .8: return math.ceil(nn / frac / (15 if primary else 3))

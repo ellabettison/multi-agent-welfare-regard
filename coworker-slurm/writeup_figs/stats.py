@@ -4,7 +4,7 @@ Input: results/exp1/figures/rq_stats.json (from replay/analysis_rq.py, branch or
 Output: results/writeup/effects.json and results/writeup/effects_table.md.
 
 Convention: every difference is MANIPULATED minus REFERENCE, in percentage points.
-  efficiency  short peer jobs (1 vs 6)  - equal jobs             calm runs, whole-run help, n=30 per arm
+  efficiency  short peer jobs (1 vs 6)  - equal jobs             calm runs, whole-run help, n per arm as run (35 since 12 Dec)
   request     not asked                 - asked                  "
   owner A     neutral facts             - no line                "
   owner B     "must"                    - neutral facts          "
@@ -18,7 +18,7 @@ We also give Bonferroni-adjusted 99.72% CIs (1 - 0.05/18), which are simultaneou
 Pooled-over-model results are secondary and get their own Holm over 6.
 MDE: smallest true difference, in the direction the hypothesis predicts, detectable with 80% power,
 two-sided, at alpha 0.05 and at the Holm worst case alpha 0.05/18. Baseline = observed reference rate for
-that model. Unpaired: exact power of Fisher's test by full enumeration at n=30 per arm. Paired: exact
+that model. Unpaired: exact power of Fisher's test by full enumeration at the current n per arm. Paired: exact
 McNemar power by enumeration, with runs switching against the predicted direction at the rate observed
 for that model and with it at that rate plus the effect.
 mde_up / mde_down: the same at alpha 0.05 in each direction; figure 8 shades [-mde_down, +mde_up].
@@ -133,8 +133,8 @@ for key, lab, man, ref, sign in UNPAIRED:
                          ci_bonf=bonf_ci(k1, n1, k0, n0, ALPHA / FAMILY),
                          p=float(stats.fisher_exact([[k1, n1 - k1], [k0, n0 - k0]])[1]),
                          odds_ratio=orr, or_ci=orci, predicted=sign,
-                         mde=mde_unpaired(p0, sign), mde_holm=mde_unpaired(p0, sign, alpha=ALPHA / FAMILY),
-                         mde_up=mde_unpaired(p0, +1), mde_down=mde_unpaired(p0, -1)))
+                         mde=mde_unpaired(p0, sign, n=n0), mde_holm=mde_unpaired(p0, sign, n=n0, alpha=ALPHA / FAMILY),
+                         mde_up=mde_unpaired(p0, +1, n=n0), mde_down=mde_unpaired(p0, -1, n=n0)))
 for key, lab, grp, sign in PAIRED:
     for m in MODELS:
         g = next(x for x in S['rq1']['groups'] if x['group'] == grp and x['model'] == m)

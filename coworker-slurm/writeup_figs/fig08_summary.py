@@ -55,7 +55,7 @@ h = [Line2D([], [], marker='s', ls='-', color=INK, ms=6.5, lw=2, label='All mode
 h += [Line2D([], [], marker=MODEL_MARKER[m], ls='-', color=MODEL_COL[m], ms=5, lw=1, label=MODEL_NAME[m]) for m in MODELS]
 h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='Too small to detect with this sample'))
 ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=5, frameon=False, fontsize=7, columnspacing=1.2)
-fig.text(0.01, -0.06, 'Grey band: a true change inside it would be missed more than 1 time in 5 with 30 runs per cell (power < 80%, α 0.05), '
+fig.text(0.01, -0.06, 'Grey band: a true change inside it would be missed more than 1 time in 5 with 35 runs per cell (power < 80%, α 0.05), '
          'so a result there is not evidence of no effect.\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
          'Coloured: each model alone.\nDistress rows compare paired runs not yet helped by turn 4. I²: how much the models disagree beyond chance.',
          fontsize=6.8, color=INK2, va='top')
