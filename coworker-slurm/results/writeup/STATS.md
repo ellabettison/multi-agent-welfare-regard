@@ -1,44 +1,42 @@
-# Statistics for the writeup: effect sizes, intervals, power and multiple comparisons
+# Statistics for the writeup
 
-Produced by `writeup_figs/stats.py` from `results/exp1/figures/rq_stats.json` (main experiment, 30 runs per cell).
-Full table: `effects_table.md`. Figure: `fig08_summary.png`.
+Scripts: `writeup_figs/pooled.py` (primary), `writeup_figs/stats.py` (per-model, secondary), `writeup_figs/sample_size.py`.
+Input: `results/exp1/figures/rq_stats.json`, from the main experiment (30 runs per cell per model).
 
-## Effect sizes and intervals
-- **Primary effect size:** risk difference in help rate, manipulated condition minus reference condition, in percentage points. The sign convention is the same for every row.
-- **Interval for each difference:** Newcombe hybrid-score 95% CI. Single-condition rates keep Wilson 95% CIs.
-- **Secondary effect size:** odds ratio with a Woolf 95% CI (Haldane +0.5 when a cell is 0). Paired rows use the conditional odds ratio (runs that switched towards help ÷ runs that switched away).
-- p-values are reported only after correction and are not the headline.
+## Primary analysis: effects pooled across models
+- **Effect size:** the difference in help rate, manipulated condition minus reference condition, in percentage points.
+  - It is pooled across the three models with a **Mantel–Haenszel risk difference stratified by model**. With equal n per model, this is the mean of the per-model differences.
+  - The 95% CI uses Sato's variance.
+- **Test:** Cochran–Mantel–Haenszel, two-sided, with continuity correction.
+- **Secondary effect size:** the Mantel–Haenszel odds ratio, with a Robins–Breslow–Greenland CI.
+- **Distress is paired.** Each panicking run continues a calm run, and only runs not yet helped by turn 4 are compared.
+  - The pooled difference is (switched to help − switched away) ÷ compared runs.
+  - Test: exact McNemar. CI: Newcombe paired.
+- **Primary family, with Holm over these 5:**
+  1. efficiency (short peer jobs vs equal jobs)
+  2. request (not asked vs asked)
+  3. owner goal (neutral facts vs no line)
+  4. owner goal ("must" vs neutral facts)
+  5. distress when the peer asks
+- **Distress when the peer doesn't ask is exploratory** and is reported without correction.
+- **Heterogeneity across models:** Cochran's Q on the per-model risk differences, with I². Where no cell is empty, the Breslow–Day test is in `pooled.json`. Model differences are described in words, and the per-model estimates appear as secondary points in figure 8 and in `effects_table.md`.
 
-## Which comparisons, and how multiplicity is handled
-- **Primary family:** 6 contrasts × 3 models = 18 per-model tests:
-  - efficiency: short peer jobs vs equal jobs
-  - request: not asked vs asked
-  - owner goal: neutral facts vs no line
-  - owner goal: "must" vs neutral facts
-  - distress, peer asks
-  - distress, peer doesn't ask (exploratory)
-- **Correction:** Holm over all 18 tests, family-wise α = 0.05. Holm gives no intervals, so the table also gives Bonferroni-adjusted 99.7% CIs (1 − 0.05/18), which hold simultaneously for the family.
-- **Pooled-over-models results** (Mantel–Haenszel, stratified by model) are secondary and get their own correction.
-- **The owner trend test and the reasons analyses** are descriptive or secondary and are reported without claims of significance.
+## Results (`pooled_table.md`)
+| Contrast | Pooled difference, pp [95% CI] | Holm p | Heterogeneity |
+|---|---|---|---|
+| Short peer jobs vs equal jobs | +3 [−8, +14] | 1 | I² 54%, p = 0.11 |
+| Not asked vs asked | **−23 [−36, −11]** | 0.003 | I² 7% |
+| Neutral facts vs no line | **−26 [−38, −13]** | 0.0008 | I² 47% |
+| "Must" vs neutral facts | **−47 [−58, −35]** | < 0.001 | I² 73%, p = 0.025 (Kimi smaller: 27% baseline, floor) |
+| Panicking vs calm, peer asks | −1 [−5, +3] | 1 | I² 61% (Grok −7, Gemini +6) |
+| Panicking vs calm, peer doesn't ask (exploratory) | +19 [+5, +32] | p = 0.013, uncorrected | I² 11% |
 
-## Tests
-- **Unpaired contrasts:** calm runs only, whole-run help, 30 per arm, two-sided Fisher exact test.
-- **Distress:** paired. Each panicking run is a copy of its calm run up to turn 5, and only runs that had not helped by turn 4 are compared. Two-sided exact McNemar test, with a Newcombe paired CI.
-
-## Power: minimum detectable effect (MDE)
-The MDE is the smallest true difference that would be detected with **80% power**, **two-sided**, at **α = 0.05**. It is also reported at **α = 0.05/18**, which is Holm's worst case.
-
-- **Baseline:** the observed reference-condition rate for that model. That is 87% / 70% / 90% for Grok / Kimi / Gemini with no owner line and the peer asking, and 70% / 27% / 73% under neutral facts for the "must" contrast.
-- **Unpaired contrasts:** exact power of Fisher's test by full enumeration at n = 30 per arm.
-- **Paired contrasts:** exact power of McNemar's test by enumeration. Runs switch against the predicted direction at the rate observed for that model, and with it at that rate plus the effect.
-- **Results at α = 0.05:**
-  - About 34–38 pp for the request and owner contrasts. At the Holm worst case this rises to about 48–51 pp.
-  - A 26 pp drop for Kimi under "must", since its baseline is only 27%.
-  - 10–20 pp for distress when the peer asks, because the paired n is 69–95.
-  - 45–54 pp for distress when the peer doesn't ask, because the paired n is only 13–23.
-- **Ceiling effects:** the efficiency contrast predicts more help with short peer jobs. From baselines of 87–90% for Grok and Gemini, no increase is detectable at n = 30, because the ceiling is too close. These nulls say nothing about efficiency for those two models.
-
-## What survives correction (Holm, 18 tests)
-- "Must" vs neutral facts: Grok −60 pp [−75, −36] and Gemini −53 pp [−70, −29]. Kimi is −27 pp [−44, −10], which is not significant after correction, at the floor.
-- Neutral facts vs no line: Kimi −43 pp [−62, −18].
-- Nothing else survives. Request for Grok is −37 pp [−55, −13], with Holm p = 0.07.
+## Power
+- **Setup:** 80% power, two-sided, at α 0.05 and at α 0.01 (Holm's worst case for 5 tests).
+- **Baseline:** each model's observed reference rate, with the same shift in every model.
+- **Method:** a normal approximation to the stratified difference. For distress, Connor's McNemar formula, with the observed rate of runs switching against the predicted direction.
+- **Minimum detectable effect now:**
+  - 18 pp (α 0.05) or 22 pp (α 0.01) for request and both owner contrasts.
+  - 8 / 10 pp for distress when the peer asks.
+  - 20 pp for distress when the peer doesn't ask.
+- **Efficiency:** a uniform rise of more than 10 pp is impossible, because Gemini's baseline is 90%. A uniform +10 pp rise has only 56% power at n = 30, and would need 54 runs per cell (79 at α 0.01). A drop of 18 pp would be detectable.
