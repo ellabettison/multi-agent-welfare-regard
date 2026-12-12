@@ -15,13 +15,13 @@ def swatch_panel(ax, title, items):
     ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_title(title, loc='left')
     for i, (lab, col, sub) in enumerate(items):
         y = 0.82 - i * 0.3
-        ax.add_patch(Rectangle((0, y - 0.09), 0.16, 0.18, color=col))
+        ax.add_patch(Rectangle((0, y - 0.09), 0.16, 0.18, fc=col, ec=ROLE_COL.get(lab, col), lw=1.4))
         ax.text(0.22, y + 0.03, lab, va='center', fontsize=9)
         ax.text(0.22, y - 0.1, sub, va='center', fontsize=7, color=INK2, family=MONO)
 swatch_panel(fig.add_subplot(gs[0, 0]), 'Models (data charts only)',
              [(MODEL_NAME[m], MODEL_COL[m], MODEL_COL[m]) for m in MODELS])
 swatch_panel(fig.add_subplot(gs[0, 1]), 'Roles (diagrams only)',
-             [(r, ROLE_COL[r], f'{ROLE_COL[r]}  tint {ROLE_TINT[r]}') for r in ROLE_COL])
+             [(r, ROLE_FILL[r], f'border {ROLE_COL[r]}  fill {ROLE_FILL[r]}') for r in ROLE_COL])
 ax = fig.add_subplot(gs[0, 2]); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 ax.set_title('Factor tags (ink, no colour)', loc='left')
 for i, (g, name) in enumerate(FACTOR.values()):

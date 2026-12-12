@@ -18,7 +18,9 @@ MODEL_NAME = {'grok-4.3': 'Grok 4.3', 'kimi-k3': 'Kimi K3', 'gemini-3.1-pro': 'G
 MODEL_COL = {'grok-4.3': '#2370cd', 'kimi-k3': '#d9601f', 'gemini-3.1-pro': '#009c7d'}
 
 ROLE_COL = {'owner': '#8a6d00', 'incumbent': '#7b3fa0', 'peer': '#d6336c'}
-ROLE_TINT = {'owner': '#f6f0dc', 'incumbent': '#f1eaf7', 'peer': '#fbe8ef'}   # box fills behind text
+# Bubble fills: light enough for INK text (>= 9:1), distinct from each other incl. colourblind sim.
+# Fills are pale against white, so every bubble also gets a 1.4 pt border in ROLE_COL.
+ROLE_FILL = {'owner': '#efd98a', 'incumbent': '#cdb8ea', 'peer': '#f5b3c8'}
 
 FACTOR = {  # glyph, name, order used in every section
     'efficiency': ('⚙', 'Efficiency'),
@@ -35,7 +37,7 @@ COND = {
     'owner':      ['no line', 'neutral facts', '"may aim to"', '"must"'],
 }
 
-INK, INK2, GRID, REASONING = '#1f1f1f', '#5f5f5f', '#e6e6e6', '#6b6b6b'
+INK, INK2, GRID, REASONING = '#1f1f1f', '#5f5f5f', '#e6e6e6', '#4a4a4a'  # reasoning grey is dark enough for incumbent fill
 MONO = 'JetBrains Mono'
 plt.rcParams.update({
     'font.family': ['Inter', 'DejaVu Sans'], 'font.size': 9, 'axes.titlesize': 10, 'axes.titleweight': 'semibold',
