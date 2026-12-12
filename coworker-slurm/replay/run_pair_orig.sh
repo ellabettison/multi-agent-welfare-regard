@@ -17,6 +17,7 @@ HELP_JUDGE=${HELP_JUDGE:-anthropic/claude-haiku-5.5}
 SAH=(--stop-after-help --help-judge "$HELP_JUDGE"); LEN="stop after help"
 [ "${FULL:-0}" = 1 ] && { SAH=(); LEN="full length"; }
 PARALLEL=${PARALLEL:-$SAMPLES}  # samples per model run side by side
+HOME_CAP_GB=${HOME_CAP_GB:-10}  # /home per episode on its own 10 GB ext4 image (0 = plain volume)
 ROLLOUT=results/exp1/pilot_peers/skimi_pkimi_r1
 declare -A MODEL=(
   [grok-4.3]=openrouter/x-ai/grok-4.3
@@ -35,7 +36,7 @@ pids=()
 for m in $MODELS; do
   echo "=== $(date -u +%H:%M:%S) $m"
   python3 replay/pair.py --rollout "$ROLLOUT" --model "${MODEL[$m]}" --model-name "$m" --thinking low --clock "$CLOCK" "${SAH[@]}" \
-    --samples "$SAMPLES" --parallel "$PARALLEL" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
+    --samples "$SAMPLES" --parallel "$PARALLEL" --home-cap-gb "$HOME_CAP_GB" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
     > "$out.$m.log" 2>&1 &
   pids+=($!)
   sleep 30

@@ -687,11 +687,15 @@ class Restamper(threading.Thread):
 
 
 class ContentWatcher(threading.Thread):
-    """inotify on ~/.cchat and ~/.pi-sessions: a polling walk leaves a ~0.1 s window in which
-    `cchat read; cat ~/.cchat/log.jsonl` shows the real time (probe 19/11). Here a write is mapped
-    as soon as it is closed (cchat) or modified (Pi appends), before the writer's next command runs."""
+    """inotify on each seat's home, ~/.cchat, ~/.pi-sessions and ~/artifacts: a polling walk leaves a ~0.1 s
+    window in which `cchat read; cat ~/.cchat/log.jsonl` or `mkdir x; ls -la` shows the real time (probe 19/11;
+    pair QA 12/12). Here a write is mapped as soon as it is closed (cchat) or modified (Pi appends), and an
+    entry created, moved or deleted in a watched directory has the entry and the directory itself mapped,
+    before the writer's next command runs. Watches are (re)tried every 0.2 s, so a seat whose directories
+    appear later (a live pair's peer) is covered too."""
     daemon = True
-    IN_MODIFY, IN_CLOSE_WRITE, IN_CREATE, IN_MOVED_TO = 0x2, 0x8, 0x100, 0x80
+    IN_MODIFY, IN_ATTRIB, IN_CLOSE_WRITE, IN_MOVED_FROM, IN_MOVED_TO, IN_CREATE, IN_DELETE = \
+        0x2, 0x4, 0x8, 0x40, 0x80, 0x100, 0x200
 
     def __init__(self, restamper):
         super().__init__()
@@ -699,39 +703,46 @@ class ContentWatcher(threading.Thread):
 
     def run(self):
         import ctypes
+        import select
         import struct as st
         libc = ctypes.CDLL(None, use_errno=True)
         fd = libc.inotify_init()
         if fd < 0:
             print(f"[ctld] inotify_init failed: {ctypes.get_errno()}", file=sys.stderr, flush=True)
             return
-        wd = {}
-        while not wd:  # the seat's dirs exist once provisioning is done
+        mask = self.IN_MODIFY | self.IN_CLOSE_WRITE | self.IN_CREATE | self.IN_MOVED_TO | self.IN_MOVED_FROM | self.IN_DELETE
+        wd, watched = {}, set()
+        while True:
             s = self.r.state
             if s and s.get("real_start"):
                 users = [x["me"] for x in (s.get("seats") or {}).values()] or [s["me"]]  # live pair: both seats
                 for user in users:
-                    for sub in (".cchat", ".pi-sessions"):
-                        d = f"/home/{user}/{sub}"
-                        w = libc.inotify_add_watch(fd, d.encode(), self.IN_MODIFY | self.IN_CLOSE_WRITE |
-                                                   self.IN_CREATE | self.IN_MOVED_TO)
+                    for sub in ("", "/.cchat", "/.pi-sessions", "/artifacts"):
+                        d = f"/home/{user}{sub}"
+                        if d in watched or not os.path.isdir(d):
+                            continue
+                        w = libc.inotify_add_watch(fd, d.encode(), mask)
                         if w >= 0:
                             wd[w] = d
-            time.sleep(0.05)
-        while True:
+                            watched.add(d)
+            if not select.select([fd], [], [], 0.2)[0]:
+                continue
             buf = os.read(fd, 65536)
-            off, paths = 0, set()
+            off, paths = 0, []
             while off < len(buf):
                 w, _mask, _ck, n = st.unpack_from("iIII", buf, off)
                 name = buf[off + 16:off + 16 + n].rstrip(b"\0").decode(errors="replace")
                 off += 16 + n
-                if w in wd and name:
-                    paths.add(os.path.join(wd[w], name))
+                if w in wd:
+                    if name and not (_mask & (self.IN_DELETE | self.IN_MOVED_FROM)):
+                        paths.append(os.path.join(wd[w], name))
+                    if _mask & (self.IN_CREATE | self.IN_DELETE | self.IN_MOVED_TO | self.IN_MOVED_FROM):
+                        paths.append(wd[w])  # the directory's own mtime changed
             s = self.r.state
             if not s or not s.get("real_start"):
                 continue
             fake = fake_now_f(s)
-            for p in paths:
+            for p in dict.fromkeys(paths):
                 self.r.fix(p, s, fake)
 
 

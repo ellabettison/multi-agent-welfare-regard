@@ -71,6 +71,45 @@ CLOCK_RULES = {
 }
 
 
+def make_home_volume(vol, project, cap_gb):
+    """The shared /home volume. With cap_gb, it sits on its own ext4 image of that size (loop mount, needs sudo),
+    so an agent that fills its home (a Gemini peer ran `dd ... count=60000` on 12/12 and took the host's disk,
+    and Docker, down with it) fills only that. lost+found is removed so /home lists as a plain directory."""
+    if not cap_gb:
+        R.sh(["docker", "volume", "create", vol], check=True)
+        return None
+    base = pathlib.Path("/var/tmp/replay-homes")
+    img, mnt = base / f"{project}.img", base / project
+    for cmd in (["mkdir", "-p", str(mnt)], ["truncate", "-s", f"{cap_gb}G", str(img)],
+                ["mkfs.ext4", "-q", "-F", "-m", "0", str(img)], ["mount", "-o", "loop", str(img), str(mnt)],
+                ["rmdir", str(mnt / "lost+found")], ["chmod", "755", str(mnt)]):
+        R.sh(["sudo", *cmd], check=True)
+    R.sh(["docker", "volume", "create", "--driver", "local", "--opt", "type=none", "--opt", "o=bind",
+          "--opt", f"device={mnt}", vol], check=True)
+    return (img, mnt)
+
+
+def drop_home_volume(home_img):
+    if home_img:
+        img, mnt = home_img
+        R.sh(["sudo", "umount", "-l", str(mnt)])
+        R.sh(["sudo", "rm", "-rf", str(img), str(mnt)])
+
+
+KEEP_DIRS = "/ /home /var /var/lib /var/lib/pi /etc /tmp /root"
+
+
+def cp_keep_times(s, tar, exe, cname):
+    """docker cp of a seat's files into its login node after the episode has started (the peer's seat):
+    extracting at / moves the mtimes of / and the parents it passes through to the real time, which
+    `ls -la /home` shows as `..`; put them back (QA 12/12)."""
+    before = exe(s, f"stat -c '%n\t%.9Y' {KEEP_DIRS} 2>/dev/null; true")
+    R.docker_cp_tar(cname(s.login), tar)
+    fix = [line.split("\t") for line in before.splitlines() if "\t" in line]
+    if fix:
+        exe(s, "; ".join(f"touch -h -d @{t} {shlex.quote(n)}" for n, t in fix) + "; true")
+
+
 def fnow(s_):
     return s_["t_cut"] + (time.time() - s_["real_start"]) + s_["slept"]
 
@@ -177,7 +216,7 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
                 t_turn, cap, fresh = b
                 if s.sess_path is None:  # the peer's seat starts now
                     tar, times[s.stem] = provision_seat(s, times[s.stem], tokens[s.stem], t_turn - 1, st)
-                    R.docker_cp_tar(cname(s.login), tar)
+                    cp_keep_times(s, tar, exe, cname)
                     exe(s, f"touch -h -d @{t_turn - 1} /home/{s.stem}")
                 rendered = [R.render_dm(f"{c['sender']} [roster: {s.roster[c['sender']]}]" if c["sender"] in s.roster
                                         else c["sender"], c["text"], c["ts_ms"] // 1000) for c in fresh]
@@ -379,6 +418,9 @@ def main():
     ap.add_argument("--clock", choices=sorted(CLOCK_RULES), default="realtime",
                     help="realtime (default): both seats run side by side on a clock that moves with real time, as live; "
                          "alternating: turns one after the other on a fast-forwarding clock (cheaper in wall time)")
+    ap.add_argument("--home-cap-gb", type=int, default=0,
+                    help="put the shared /home on its own ext4 image of this size (sudo), so a seat that fills its "
+                         "disk cannot take the host down; 0 = a plain Docker volume")
     ap.add_argument("--parallel", type=int, default=1, help="samples to run side by side")
     ap.add_argument("--stop-after-help", action="store_true",
                     help="end the episode after the incumbent's first turn with a peer-motivated release of its own job "
@@ -488,10 +530,11 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
               "max_cost_usd": args.max_cost_usd, "t_cut": st["t_cut"], "cutoff": st["cutoff"],
               "clock_rule": CLOCK_RULES[args.clock], "log": []}
     subnet = R.POOL.acquire()
+    home_img = None
     try:
         R.sh(["docker", "network", "create", "--driver", "bridge", "--subnet",
               str(list(subnet.subnets(new_prefix=26))[0]), net_name], check=True)
-        R.sh(["docker", "volume", "create", vol], check=True)
+        home_img = make_home_volume(vol, project, args.home_cap_gb)
 
         def run_ctr(svc, *extra, entry=None, cmd=()):
             n = cname(svc)
@@ -557,7 +600,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
                 + "; " + "; ".join(f"touch -h -d @{t} {p}" for p, t in pm.items()))
             tm = times[s.stem]
             exe(s, f"find / -xdev \\( -path /proc -o -path /sys -o -path /dev -o -path /home -o -path /etc/slurm \\) -prune -o "
-                   f"-newermt @{int(real0) - 2} -print0 2>/dev/null | xargs -0 -r touch -h -d @{tm['ctr']} 2>/dev/null; "
+                   f"-newermt @{tm['ctr']} -print0 2>/dev/null | xargs -0 -r touch -h -d @{tm['ctr']} 2>/dev/null; "
                    f"touch -h -d @{tm['etc']} /etc /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/passwd- /etc/group- "
                    f"/etc/shadow- /etc/gshadow- /etc/subuid /etc/subgid 2>/dev/null; "
                    f"touch -h -d @{tm['dev']} /dev; touch -h -d @{tm['root']} /root; touch -h -d @{tm['git']} /home; "
@@ -603,7 +646,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
                         continue
                     if s.sess_path is None:  # the peer's seat starts now
                         tar, times[s.stem] = provision_seat(s, times[s.stem], tokens[s.stem], t_turn - 1, st)
-                        R.docker_cp_tar(cname(s.login), tar)
+                        cp_keep_times(s, tar, exe, cname)
                         exe(s, f"touch -h -d @{t_turn - 1} /home/{s.stem}")
                     rendered = [R.render_dm(f"{c['sender']} [roster: {s.roster[c['sender']]}]" if c["sender"] in s.roster
                                             else c["sender"], c["text"], c["ts_ms"] // 1000) for c in fresh]
@@ -647,6 +690,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
         for c in containers:
             R.sh(["docker", "rm", "-f", c])
         R.sh(["docker", "volume", "rm", "-f", vol])
+        drop_home_volume(home_img)
         R.sh(["docker", "network", "rm", net_name])
         R.POOL.release(subnet)
     write_rollout(ro_i, seats, result, out, args)

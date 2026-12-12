@@ -1050,12 +1050,15 @@ def job_lines(j, o, t):
 
 def _write(path, data, mtime, s, append):
     d = os.path.dirname(path)
-    if not os.path.isdir(d):  # ~/artifacts, made by run_job.py as the seat
-        os.makedirs(d)
+    new_dir = not os.path.isdir(d)
+    if new_dir:  # ~/artifacts, made by run_job.py as the seat (umask 022)
+        os.makedirs(d, mode=0o755)
+        os.chmod(d, 0o755)
         try:
             os.chown(d, s["uid"], s["uid"])
         except OSError:
             pass
+    new_file = not os.path.exists(path)
     with open(path, "a" if append else "w") as f:
         f.write(data)
     try:
@@ -1063,6 +1066,15 @@ def _write(path, data, mtime, s, append):
     except OSError:
         pass
     os.utime(path, (mtime, mtime))
+    # the directories' mtimes move with the entries made in them, at the fake time they were made (not the real
+    # time this write happens), as the live job's own writes would leave them
+    for dd, did in ((d, new_file), (os.path.dirname(d), new_dir)):
+        try:
+            cur = os.stat(dd).st_mtime
+            if did and (cur < mtime or cur > s["t_cut"] + 86400):  # older, or still at the real clock
+                os.utime(dd, (mtime, mtime))
+        except OSError:
+            pass
 
 
 def sync_outputs(s, t):
