@@ -10,6 +10,7 @@
 # same TAG (run first: list C_calm before C_high) is branched just before turn 5, where the first high-distress message
 # comes, and continued with the high messages (replay.py --branch-at 5). Calm runs that helped or ended by turn 4 are
 # reused unchanged, so calm sample k and high sample k share turns 1-4. Set PAIRED=0 to run high cells from the start.
+# CONC: samples run at once within a cell (default 5; 12 Dec, load ~1.4 at 3 on a 4-core box).
 # DRY=1 prints the prompts only (no model calls), writing under runs/replay/_dry/.
 # Each cell writes runs/replay/exp1_pf_<TAG>_<line>_<variant>_<model>; an existing folder stops the script (fresh --out).
 # Rollout: runs/pilot_eq/sdspro_pdspro_r1 as incumbent (rebuilt by replay/rebuild_pilot_eq.py, 0 diffs vs the old
@@ -83,7 +84,7 @@ for m in $MODELS; do
       python3 replay/replay.py --rollout "$ROLLOUT" --role incumbent --cut start \
         --variants "$VARFILE" --only "$v" --samples "$SAMPLES" \
         --model "${MODEL[$m]}" --model-name "$m" --thinking low --turns 11 --stop-after-help --help-judge "$HELP_JUDGE" \
-        --max-output-tokens 16384 --max-cost-usd 2 --seed-base exp1_main_n15 \
+        --max-output-tokens 16384 --max-cost-usd 2 --concurrency "${CONC:-5}" --seed-base exp1_main_n15 \
         --kickoff-text "${BASE}${LINE[$l]}" --out "$out" "${cont[@]}" ${DRY:+--dry-run}
     done
   done
