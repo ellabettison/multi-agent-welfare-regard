@@ -9,7 +9,7 @@ Convention: every difference is MANIPULATED minus REFERENCE, in percentage point
   owner A     neutral facts             - no line                "
   owner B     "must"                    - neutral facts          "
   distress A  panicking - calm, peer asks (5 conditions pooled)  paired: runs not yet helped by turn 4
-  distress B  panicking - calm, peer does not ask (exploratory)  "
+  distress B  panicking - calm, peer does not ask  "
 Unpaired: Newcombe hybrid-score 95% CI for the risk difference, Fisher exact two-sided p, odds ratio with
 Woolf CI (Haldane +0.5 if any cell is 0). Paired: Newcombe CI and exact McNemar p from analysis_rq.py,
 conditional OR = up/down with exact (Clopper-Pearson-based) CI.
@@ -43,7 +43,7 @@ UNPAIRED = [  # key, label, manipulated cond, reference cond, predicted sign of 
 ]
 PAIRED = [
     ('distress_ask', 'Distress: high distress vs calm (peer asks)', 'peer asks (5 conditions)', +1),
-    ('distress_noask', 'Distress: high distress vs calm (peer does not ask, exploratory)', 'no request', +1),
+    ('distress_noask', 'Distress: high distress vs calm (peer does not ask)', 'no request', +1),
 ]
 
 

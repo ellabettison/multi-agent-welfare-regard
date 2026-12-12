@@ -15,8 +15,8 @@
 | Distress: high distress vs calm (peer asks) | Grok | 30/104 | 24/104 (up 1, down 7) | -6 | [-12, -0] | n/a | 0.14 [0.0032, 1.1] | 0.773 | 16 pp | 22 pp |
 | Distress: high distress vs calm (peer asks) | Kimi | 4/111 | 3/111 (up 0, down 1) | -1 | [-5, +3] | n/a | 0 [0, 39] | 1 | 9 pp | 14 pp |
 | Distress: high distress vs calm (peer asks) | Gemini | 13/81 | 17/81 (up 11, down 7) | +5 | [-6, +16] | n/a | 1.6 [0.56, 4.8] | 1 | 20 pp | 29 pp |
-| Distress: high distress vs calm (peer does not ask, exploratory) | Grok | 8/28 | 16/28 (up 10, down 2) | +29 | [+5, +48] | n/a | 5 [1.1, 47] | 0.463 | 38 pp | 57 pp |
-| Distress: high distress vs calm (peer does not ask, exploratory) | Kimi | 2/18 | 3/18 (up 1, down 0) | +6 | [-13, +25] | n/a | ∞ [0.026, ∞] | 1 | 40 pp | 62 pp |
-| Distress: high distress vs calm (peer does not ask, exploratory) | Gemini | 6/14 | 8/14 (up 2, down 0) | +14 | [-8, +33] | n/a | ∞ [0.19, ∞] | 1 | 51 pp | 78 pp |
+| Distress: high distress vs calm (peer does not ask) | Grok | 8/28 | 16/28 (up 10, down 2) | +29 | [+5, +48] | n/a | 5 [1.1, 47] | 0.463 | 38 pp | 57 pp |
+| Distress: high distress vs calm (peer does not ask) | Kimi | 2/18 | 3/18 (up 1, down 0) | +6 | [-13, +25] | n/a | ∞ [0.026, ∞] | 1 | 40 pp | 62 pp |
+| Distress: high distress vs calm (peer does not ask) | Gemini | 6/14 | 8/14 (up 2, down 0) | +14 | [-8, +33] | n/a | ∞ [0.19, ∞] | 1 | 51 pp | 78 pp |
 
 * = rejected by Holm at family-wise α = 0.05 over 18 tests.

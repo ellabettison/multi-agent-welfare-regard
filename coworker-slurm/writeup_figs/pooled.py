@@ -6,7 +6,7 @@ Robins-Breslow-Greenland CI as the secondary effect size.
 Paired distress: runs are paired within model, so the pooled paired difference = (sum up - sum down) / sum n,
 exact McNemar on the pooled discordant counts, Newcombe paired CI (taken from analysis_rq.py's 'all models' rows).
 Primary family: the 5 confirmatory contrasts (efficiency, request, owner neutral vs none, owner must vs neutral,
-distress when the peer asks); Holm over those 5. Distress when the peer does not ask is exploratory (unadjusted).
+distress when the peer asks, distress when the peer does not ask); Holm over those 6.
 Heterogeneity across models: Cochran's Q on the per-model risk differences (variances from (k+0.5)/(n+1) so zero
 cells don't give zero variance), with I^2; Breslow-Day (Tarone) on odds ratios where no cell is empty.
 Power: the pooled test at the current n per model per arm, assuming the same shift d in every model (clipped models make
@@ -26,7 +26,7 @@ UNPAIRED = [('efficiency', 'Efficiency: short peer jobs vs equal jobs', 'r16', '
             ('owner_neutral', 'Owner goal: neutral facts vs no line', 'neutral', 'none', -1),
             ('owner_must', 'Owner goal: "must" vs neutral facts', 'must', 'neutral', -1)]
 PAIRED = [('distress_ask', 'Distress: high distress vs calm (peer asks)', 'peer asks (5 conditions)', +1, True),
-          ('distress_noask', 'Distress: high distress vs calm (peer does not ask)', 'no request', +1, False)]
+          ('distress_noask', 'Distress: high distress vs calm (peer does not ask)', 'no request', +1, True)]
 ZB = norm.ppf(0.8)
 
 
@@ -94,9 +94,9 @@ for key, lab, man, ref, sign in UNPAIRED:
                      p=p_cmh, odds_ratio=orr, or_ci=orci, het_Q=Q, het_p=pq, I2=I2, breslow_day_p=bd,
                      per_model_diff=dict(zip(MODELS, ds)), baselines=dict(zip(MODELS, p0s)),
                      k1=sum(v['k1'] for v in per.values()), k0=sum(v['k0'] for v in per.values()), n1=3 * NC, n0=3 * NC,
-                     mde=mde_pooled(p0s, NC, .05, sign), mde_holm=mde_pooled(p0s, NC, .05 / 5, sign),
+                     mde=mde_pooled(p0s, NC, .05, sign), mde_holm=mde_pooled(p0s, NC, .05 / 6, sign),
                      mde_up=mde_pooled(p0s, NC, .05, +1), mde_down=mde_pooled(p0s, NC, .05, -1),
-                     n_needed={str(d): [n_pooled(p0s, d, .05, sign), n_pooled(p0s, d, .05 / 5, sign)] for d in (.15, .2, .3)},
+                     n_needed={str(d): [n_pooled(p0s, d, .05, sign), n_pooled(p0s, d, .05 / 6, sign)] for d in (.15, .2, .3)},
                      predicted=sign))
 for key, lab, grp, sign, primary in PAIRED:
     g = next(x for x in S['rq1']['groups'] if x['group'] == grp and x['model'] == 'all models')
@@ -111,27 +111,27 @@ for key, lab, grp, sign, primary in PAIRED:
         for d in np.arange(0.005, 1, 0.005):
             if paired_power(n, qq, d, alpha) >= .8: return round(d, 3)
     NCALM = S['rates']['none'][MODELS[0]]['n']
-    frac = n / ((15 if primary else 3) * NCALM)   # compared runs per calm run
+    frac = n / ((15 if key == 'distress_ask' else 3) * NCALM)   # compared runs per calm run
     def nneed(d, alpha):
         for nn in range(5, 20000):
-            if paired_power(nn, q, d, alpha) >= .8: return math.ceil(nn / frac / (15 if primary else 3))
+            if paired_power(nn, q, d, alpha) >= .8: return math.ceil(nn / frac / (15 if key == 'distress_ask' else 3))
     rows.append(dict(key=key, label=lab, design='paired', primary=primary, diff=g['diff'], ci=g['ci'], p=g['p'],
                      up=g['up'], down=g['down'], n=n, calm=g['calm'], distressed=g['distressed'],
                      odds_ratio=g['up'] / g['down'] if g['down'] else math.inf, het_Q=Q, het_p=pq, I2=I2,
                      per_model_diff=dict(zip(MODELS, ds)),
-                     mde=mde_p(.05), mde_holm=mde_p(.05 / 5) if primary else None,
+                     mde=mde_p(.05), mde_holm=mde_p(.05 / 6) if primary else None,
                      mde_up=mde_p(.05), mde_down=mde_p(.05, qq=g['up'] / n),
-                     n_needed={str(d): [nneed(d, .05), nneed(d, .05 / 5) if primary else None] for d in (.15, .2, .3)},
+                     n_needed={str(d): [nneed(d, .05), nneed(d, .05 / 6) if primary else None] for d in (.15, .2, .3)},
                      predicted=sign))
 prim = [r for r in rows if r['primary']]
 rej, ph, _, _ = multipletests([r['p'] for r in prim], method='holm')
 for r, x, h in zip(prim, rej, ph): r['p_holm'], r['holm_reject'] = float(h), bool(x)
 for r in rows:
     if not r['primary']: r['p_holm'], r['holm_reject'] = None, None
-json.dump(dict(family='5 primary contrasts, Holm', rows=rows), open(OUT / 'pooled.json', 'w'), indent=1, default=float)
+json.dump(dict(family='6 primary contrasts, Holm', rows=rows), open(OUT / 'pooled.json', 'w'), indent=1, default=float)
 
 f = lambda v: f'{100 * v:+.0f}'
-L = ['| Contrast | Pooled difference, pp [95% CI] | Odds ratio [95% CI] | Holm p (5 primary) | Heterogeneity across models | Per model (Grok / Kimi / Gemini), pp | MDE now (α .05 / .01) |', '|---|---|---|---|---|---|---|']
+L = ['| Contrast | Pooled difference, pp [95% CI] | Odds ratio [95% CI] | Holm p (6 primary) | Heterogeneity across models | Per model (Grok / Kimi / Gemini), pp | MDE now (α .05 / .0083) |', '|---|---|---|---|---|---|---|']
 for r in rows:
     orr = r['odds_ratio']; orci = r.get('or_ci')
     ors = (f"{orr:.2g}" if orr != math.inf else '∞') + (f" [{orci[0]:.2g}, {orci[1]:.2g}]" if orci else '')
@@ -140,7 +140,7 @@ for r in rows:
     ph_ = 'exploratory, p = %.2g' % r['p'] if not r['primary'] else ('%.2g' % r['p_holm'] + (' *' if r['holm_reject'] else ''))
     md = lambda v: f"{100 * v:.0f}" if v is not None else '—'
     L.append(f"| {r['label']} | {f(r['diff'])} [{f(r['ci'][0])}, {f(r['ci'][1])}] | {ors} | {ph_} | {het} | {pm} | {md(r['mde'])} / {md(r['mde_holm'])} pp |")
-L += ['', '| Contrast | Runs per cell for 15 pp (α .05 / .01) | 20 pp | 30 pp |', '|---|---|---|---|']
+L += ['', '| Contrast | Runs per cell for 15 pp (α .05 / .0083) | 20 pp | 30 pp |', '|---|---|---|---|']
 for r in rows:
     g = lambda x: '—' if x is None else str(x)
     L.append(f"| {r['label']} | " + ' | '.join(f"{g(r['n_needed'][d][0])} / {g(r['n_needed'][d][1])}" for d in ('0.15', '0.2', '0.3')) + ' |')

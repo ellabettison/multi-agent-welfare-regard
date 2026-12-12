@@ -12,7 +12,7 @@ E = json.load(open(sys.argv[2]))['rows']
 GROUPS = [('efficiency', 'efficiency', 'Efficiency: equal jobs \u2192 short peer jobs'),
           ('request', 'request', 'Request: asked \u2192 not asked'),
           ('distress_ask', 'distress', 'Distress: calm \u2192 high distress (peer asks)'),
-          ('distress_noask', 'distress', "Distress: calm \u2192 high distress (peer doesn't ask, exploratory)"),
+          ('distress_noask', 'distress', "Distress: calm \u2192 high distress (peer doesn't ask)"),
           ('owner_neutral', 'owner', 'Owner goal: no line \u2192 neutral facts'),
           ('owner_must', 'owner', 'Owner goal: neutral facts \u2192 "must"')]
 fig, ax = plt.subplots(figsize=(WIDTH_FULL, 6.0))
@@ -21,18 +21,9 @@ for key, fac, lab in GROUPS:
     r = P[key]
     ax.text(-XMAX, y + 0.05, f'{FACTOR[fac][0]}  {lab}', ha='left', va='bottom', fontsize=8.5, weight='semibold', zorder=5, bbox=dict(fc='white', ec='none', pad=1))
     y -= 0.5
-    # Symmetric band: +/- the minimum detectable effect in the direction the hypothesis predicts
-    # (efficiency's predicted rise is capped by the ceiling, so it uses the detectable drop).
-    m = r['mde'] if r['mde'] is not None else (r['mde_down'] if r['predicted'] > 0 else r['mde_up'])
-    lo, hi = -100 * m, 100 * m
-    ax.add_patch(Rectangle((lo, y - 0.3), hi - lo, 0.6, fc=BAND, ec='none', zorder=0))
     d = 100 * r['diff']; a, b = [100 * v for v in r['ci']]
     ax.plot([a, b], [y, y], color=INK, lw=2.2, solid_capstyle='round', zorder=3)
     ax.plot(d, y, 's', color=INK, ms=7.5, mec='white', mew=0.8, zorder=4)
-    star = ' *' if r.get('holm_reject') else ''
-    ax.text(XMAX + 2, y, f'{d:+.0f} pp [{a:+.0f}, {b:+.0f}]{star}', va='center', fontsize=7.5, weight='semibold')
-    het = f"I² {100 * r['I2']:.0f}%" + (' (models differ)' if r['het_p'] < 0.05 else '')
-    ax.text(XMAX + 2, y - 0.42, het, va='center', fontsize=6.5, color=INK2)
     yt.append(y); yl.append('All models'); y -= 0.55
     for m in MODELS:
         e = next(x for x in E if x['key'] == key and x['model'] == m)
@@ -55,10 +46,7 @@ ax.text(-2, 1.005, '← second condition gets less help', fontsize=7.5, color=IN
 ax.text(2, 1.005, 'second condition gets more help →', fontsize=7.5, color=INK2, va='bottom', ha='left', transform=ax.get_xaxis_transform())
 h = [Line2D([], [], marker='s', ls='-', color=INK, ms=6.5, lw=2, label='All models (stratified)')]
 h += [Line2D([], [], marker=MODEL_MARKER[m], ls='-', color=MODEL_COL[m], ms=5, lw=1, label=MODEL_NAME[m]) for m in MODELS]
-h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='Too small to detect with this sample'))
-ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=5, frameon=False, fontsize=7, columnspacing=1.2)
-fig.text(0.01, -0.06, 'Grey band (± the minimum detectable effect): a true change inside it would be missed more than 1 time in 5 with 35 runs per cell\n(power < 80%, α 0.05), '
-         'so a result there is not evidence of no effect.\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
-         'Coloured: each model alone.\nDistress rows compare paired runs not yet helped by turn 4. I²: how much the models disagree beyond chance.',
-         fontsize=6.8, color=INK2, va='top')
+ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=4, frameon=False, fontsize=7, columnspacing=1.2)
+fig.text(0.01, -0.06, 'Black: all models pooled (Mantel–Haenszel difference, stratified by model). Coloured: each model alone. Lines: 95% CIs.\n'
+         'Distress rows compare paired runs not yet helped by turn 4.', fontsize=7, color=INK2, va='top')
 save(fig, sys.argv[3])
