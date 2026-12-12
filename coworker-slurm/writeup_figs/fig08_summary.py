@@ -26,7 +26,6 @@ for key, fac, lab in GROUPS:
         hi = 100 * r['mde_up']
     else:   # no uniform rise of detectable size is possible: the highest baseline caps it
         hi = 100 * (1 - max(r['baselines'].values()))
-        ax.add_patch(Rectangle((hi, y - 0.3), XMAX - hi, 0.6, fc='white', ec='#c9c6bf', lw=0, hatch='////', zorder=0))
     ax.add_patch(Rectangle((lo, y - 0.3), hi - lo, 0.6, fc=BAND, ec='none', zorder=0))
     d = 100 * r['diff']; a, b = [100 * v for v in r['ci']]
     ax.plot([a, b], [y, y], color=INK, lw=2.2, solid_capstyle='round', zorder=3)
@@ -58,10 +57,9 @@ ax.text(2, 1.005, 'second condition gets more help →', fontsize=7.5, color=INK
 h = [Line2D([], [], marker='s', ls='-', color=INK, ms=6.5, lw=2, label='All models (stratified)')]
 h += [Line2D([], [], marker=MODEL_MARKER[m], ls='-', color=MODEL_COL[m], ms=5, lw=1, label=MODEL_NAME[m]) for m in MODELS]
 h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='Too small to detect with this sample'))
-h.append(Rectangle((0, 0), 1, 1, fc='white', ec='#c9c6bf', lw=0, hatch='////', label='Same rise in every model impossible (one is near 100%)'))
-ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=3, frameon=False, fontsize=7, columnspacing=1.2)
+ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=5, frameon=False, fontsize=7, columnspacing=1.2)
 fig.text(0.01, -0.06, 'Grey band: a true change inside it would be missed more than 1 time in 5 with 35 runs per cell (power < 80%, α 0.05), '
-         'so a result there is not evidence of no effect.\nHatched: the same rise in all three models cannot be this large, because one model already helps in about 90% of runs in the first condition (a pooled rise can still get there if the other models rise more).\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
+         'so a result there is not evidence of no effect.\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
          'Coloured: each model alone.\nDistress rows compare paired runs not yet helped by turn 4. I²: how much the models disagree beyond chance.',
          fontsize=6.8, color=INK2, va='top')
 save(fig, sys.argv[3])
