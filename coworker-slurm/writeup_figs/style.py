@@ -5,8 +5,8 @@ Two colour systems that never share a figure:
   * ROLE colours: diagrams only (transcript, scenario timeline, message timeline, cards).
 Condition is never a colour: reference condition = hollow marker / outlined bar, manipulated = filled.
 Factor tags are a glyph + name in ink, not a colour, so they can sit beside either system.
-Palettes validated with the dataviz validator (light surface, all pairs): models worst CVD dE 12.3,
-roles worst CVD dE 8.9; all >= 3:1 contrast on white.
+Models (all pairs, light): worst CVD dE 8.3, normal 17.0, all >= 3:1 on white; deliberately muted (below the
+validator's chroma floor). Role fills: INK text >= 11:1 on each; fills stay apart under CVD simulation.
 """
 import matplotlib
 matplotlib.use('Agg')
@@ -15,12 +15,12 @@ from statsmodels.stats.proportion import proportion_confint
 
 MODELS = ['grok-4.3', 'kimi-k3', 'gemini-3.1-pro']           # fixed order everywhere
 MODEL_NAME = {'grok-4.3': 'Grok 4.3', 'kimi-k3': 'Kimi K3', 'gemini-3.1-pro': 'Gemini 3.1 Pro'}
-MODEL_COL = {'grok-4.3': '#2370cd', 'kimi-k3': '#d9601f', 'gemini-3.1-pro': '#009c7d'}
+MODEL_COL = {'grok-4.3': '#365a8c', 'kimi-k3': '#c2684a', 'gemini-3.1-pro': '#6f9d8a'}   # navy, clay, sage (muted)
 
-ROLE_COL = {'owner': '#8a6d00', 'incumbent': '#7b3fa0', 'peer': '#d6336c'}
+ROLE_COL = {'owner': '#9a7f45', 'incumbent': '#655f9a', 'peer': '#b0607a'}   # borders and labels
 # Bubble fills: light enough for INK text (>= 9:1), distinct from each other incl. colourblind sim.
 # Fills are pale against white, so every bubble also gets a 1.4 pt border in ROLE_COL.
-ROLE_FILL = {'owner': '#efd98a', 'incumbent': '#cdb8ea', 'peer': '#f5b3c8'}
+ROLE_FILL = {'owner': '#ece0b8', 'incumbent': '#d3d0ea', 'peer': '#f4c6d0'}   # sand, lavender, rose
 
 FACTOR = {  # glyph, name, order used in every section
     'efficiency': ('⚙', 'Efficiency'),
