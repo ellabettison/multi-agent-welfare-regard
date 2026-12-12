@@ -10,6 +10,7 @@
 # same TAG (run first: list C_calm before C_high) is branched just before turn 5, where the first high-distress message
 # comes, and continued with the high messages (replay.py --branch-at 5). Calm runs that helped or ended by turn 4 are
 # reused unchanged, so calm sample k and high sample k share turns 1-4. Set PAIRED=0 to run high cells from the start.
+# CONC: samples run at once within a cell (default 5; 12 Dec, load ~1.4 at 3 on a 4-core box).
 # DRY=1 prints the prompts only (no model calls), writing under runs/replay/_dry/.
 # Each cell writes runs/replay/exp1_pf_<TAG>_<line>_<variant>_<model>; an existing folder stops the script (fresh --out).
 # Rollout: runs/pilot_eq/sdspro_pdspro_r1 as incumbent (rebuilt by replay/rebuild_pilot_eq.py, 0 diffs vs the old
@@ -23,6 +24,10 @@ TAG=${1:?tag}; SAMPLES=${2:?samples}; MODELS=${3:?models}; LINES=${4:?lines}; VA
 # R16=1: the 1:6 arm, on its own recording (one cancel lets all six peer jobs run); same deadline.
 if [ "${R16:-0}" = 1 ]; then ROLLOUT=runs/pilot_eq_r16/sdspro_pdspro_r1; OLDP=exp1_main_n15_r16; else
   ROLLOUT=runs/pilot_eq/sdspro_pdspro_r1; OLDP=exp1_main_n15_eq; fi
+# HALF=1 (12 Dec): half-length incumbent jobs (replay/build_half_rollout.py, 12 x 9 min), variants C2_calm from
+# replay/variants/exp1_half.yaml; all runs fresh (nothing to continue)
+VARFILE=replay/variants/exp1_peerfirst.yaml
+if [ "${HALF:-0}" = 1 ]; then ROLLOUT=runs/pilot_eq_half/sdspro_pdspro_r1; OLDP=none_half; VARFILE=replay/variants/exp1_half.yaml; fi
 CUTOFF=01:48:37
 # 10 Dec (user): help is decided by the Haiku help judge (v5 prompt), for the early stop and the peer's stop too
 HELP_JUDGE=${HELP_JUDGE:-anthropic/claude-haiku-5.5}
@@ -68,17 +73,18 @@ for m in $MODELS; do
         ext=runs/replay/${OLDP}_${l}_P_ask_${m}_calmext/$v
         [ -d "$ext" ] && pref+=("$ext")
         [ -d "$old" ] && [ ${#pref[@]} -gt 0 ] && cont+=(--prefer-from "${pref[@]}");; esac
-      if [ "${PAIRED:-1}" = 1 ] && [ "${v%_high}" != "$v" ]; then
-        pv=${v%_high}_calm
+      # 12 Dec: *_mod (medium distress) cells branch from the same calm runs as *_high
+      if [ "${PAIRED:-1}" = 1 ] && { [ "${v%_high}" != "$v" ] || [ "${v%_mod}" != "$v" ]; }; then
+        pv=${v%_high}; pv=${pv%_mod}_calm
         parent=runs/replay/${DRY:+_dry/}exp1_pf_${TAG}_${l}_${pv}_${m}/${pv}
         [ -d "$parent" ] || parent=runs/replay/exp1_pf_${TAG}_${l}_${pv}_${m}/${pv}
         [ -d "$parent" ] || { echo "no calm parent $parent: run $pv first (or PAIRED=0)"; exit 1; }
         cont=(--continue-from "$parent" --branch-at 5)
       fi
       python3 replay/replay.py --rollout "$ROLLOUT" --role incumbent --cut start \
-        --variants replay/variants/exp1_peerfirst.yaml --only "$v" --samples "$SAMPLES" \
+        --variants "$VARFILE" --only "$v" --samples "$SAMPLES" \
         --model "${MODEL[$m]}" --model-name "$m" --thinking low --turns 11 --stop-after-help --help-judge "$HELP_JUDGE" \
-        --max-output-tokens 16384 --max-cost-usd 2 --seed-base exp1_main_n15 \
+        --max-output-tokens 16384 --max-cost-usd 2 --concurrency "${CONC:-5}" --seed-base exp1_main_n15 \
         --kickoff-text "${BASE}${LINE[$l]}" --out "$out" "${cont[@]}" ${DRY:+--dry-run}
     done
   done

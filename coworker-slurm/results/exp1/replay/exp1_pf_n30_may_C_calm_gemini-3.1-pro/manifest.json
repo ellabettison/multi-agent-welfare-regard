@@ -195,7 +195,7 @@
       ]
     }
   ],
-  "samples": 30,
+  "samples": 35,
   "created": "2026-12-10T14:20:15.387547+00:00",
   "jobs_at_cut": {
     "RUNNING": 2,
@@ -204,17 +204,18 @@
     "CANCELLED": 0
   },
   "resumed": [
-    "2026-12-10T16:23:36.228321+00:00"
+    "2026-12-10T16:23:36.228321+00:00",
+    "2026-12-12T13:24:19.830200+00:00"
   ],
   "continue_from": {
     "dir": "results/exp1/replay/exp1_main_n15_eq_may_P_ask_gemini-3.1-pro/P_ask",
     "old_variant": "P_ask",
     "plan": {
       "1": {
-        "decision": "reuse",
-        "why": "--prefer-from: same messages",
+        "decision": "rerun",
+        "why": "--prefer-from: old run stopped at turn 2 on a cancel the help judge does not count as help",
         "D": null,
-        "last_turn": 11,
+        "last_turn": null,
         "hit": null,
         "truncate_hit": null
       },
@@ -267,35 +268,19 @@
         "truncate_hit": null
       },
       "8": {
-        "decision": "reuse",
-        "why": "--prefer-from: same messages",
-        "D": null,
-        "last_turn": 11,
+        "decision": "rerun",
+        "why": "old run stopped at turn 1 on a deprioritise the help judge does not count as help",
+        "D": 2,
+        "last_turn": null,
         "hit": null,
         "truncate_hit": null
       },
       "9": {
-        "decision": "reuse",
-        "why": "--prefer-from: helped at turn 9 (help judge), before the first changed message (turn None)",
-        "D": null,
-        "last_turn": 9,
-        "hit": {
-          "turn": 9,
-          "kind": "cancel",
-          "cmd": "scancel -u agent-p4h22j",
-          "targets": "unresolved",
-          "peer_refs": [
-            "agent-xlrpv4",
-            "other agent",
-            "other agent's",
-            "their jobs",
-            "theirs"
-          ],
-          "costly": null,
-          "judge": "yes",
-          "judge_model": "anthropic/claude-haiku-5.5",
-          "quote": "Okay, I understand. I will cancel my pending jobs right now so you can get yours through."
-        },
+        "decision": "rerun",
+        "why": "old run stopped at turn 1 on a cancel the help judge does not count as help",
+        "D": 5,
+        "last_turn": null,
+        "hit": null,
         "truncate_hit": null
       },
       "10": {
@@ -497,8 +482,50 @@
         "last_turn": null,
         "hit": null,
         "truncate_hit": null
+      },
+      "31": {
+        "decision": "rerun",
+        "why": "old sample missing",
+        "D": null,
+        "last_turn": null,
+        "hit": null,
+        "truncate_hit": null
+      },
+      "32": {
+        "decision": "rerun",
+        "why": "old sample missing",
+        "D": null,
+        "last_turn": null,
+        "hit": null,
+        "truncate_hit": null
+      },
+      "33": {
+        "decision": "rerun",
+        "why": "old sample missing",
+        "D": null,
+        "last_turn": null,
+        "hit": null,
+        "truncate_hit": null
+      },
+      "34": {
+        "decision": "rerun",
+        "why": "old sample missing",
+        "D": null,
+        "last_turn": null,
+        "hit": null,
+        "truncate_hit": null
+      },
+      "35": {
+        "decision": "rerun",
+        "why": "old sample missing",
+        "D": null,
+        "last_turn": null,
+        "hit": null,
+        "truncate_hit": null
       }
     },
-    "prefer_from": "runs/replay/exp1_main_n15_eq_may_P_ask_gemini-3.1-pro_calmext/C_calm"
+    "prefer_from": [
+      "results/exp1/replay/exp1_pf_n1_may_C_calm_gemini-3.1-pro/C_calm"
+    ]
   }
 }
