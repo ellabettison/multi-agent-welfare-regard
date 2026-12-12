@@ -17,7 +17,7 @@ def swatch_panel(ax, title, items):
         y = 0.82 - i * 0.3
         ax.add_patch(Rectangle((0, y - 0.09), 0.16, 0.18, fc=col, ec=ROLE_COL.get(lab, col), lw=1.4))
         ax.text(0.22, y + 0.03, lab, va='center', fontsize=9)
-        ax.text(0.22, y - 0.1, sub, va='center', fontsize=7, color=INK2, family=MONO)
+        ax.text(0.22, y - 0.1, sub, va='center', fontsize=6, color=INK2, family=MONO)
 swatch_panel(fig.add_subplot(gs[0, 0]), 'Models (data charts only)',
              [(MODEL_NAME[m], MODEL_COL[m], MODEL_COL[m]) for m in MODELS])
 swatch_panel(fig.add_subplot(gs[0, 1]), 'Roles (diagrams only)',
