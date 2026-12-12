@@ -42,8 +42,8 @@ UNPAIRED = [  # key, label, manipulated cond, reference cond, predicted sign of 
     ('owner_must', 'Owner goal: "must" vs neutral facts', 'must', 'neutral', -1),
 ]
 PAIRED = [
-    ('distress_ask', 'Distress: panicking vs calm (peer asks)', 'peer asks (5 conditions)', +1),
-    ('distress_noask', 'Distress: panicking vs calm (peer does not ask, exploratory)', 'no request', +1),
+    ('distress_ask', 'Distress: high distress vs calm (peer asks)', 'peer asks (5 conditions)', +1),
+    ('distress_noask', 'Distress: high distress vs calm (peer does not ask, exploratory)', 'no request', +1),
 ]
 
 

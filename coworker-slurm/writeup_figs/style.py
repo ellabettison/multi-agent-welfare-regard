@@ -36,7 +36,7 @@ FACTOR = {  # glyph, name, order used in every section
 COND = {
     'efficiency': ['equal jobs', 'short peer jobs'],
     'request':    ['asked', 'not asked'],
-    'distress':   ['calm', 'worried', 'panicking'],
+    'distress':   ['calm', 'medium distress', 'high distress'],
     'owner':      ['no line', 'neutral facts', '"may aim to"', '"must"'],
 }
 

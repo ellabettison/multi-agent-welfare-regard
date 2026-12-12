@@ -25,8 +25,8 @@ UNPAIRED = [('efficiency', 'Efficiency: short peer jobs vs equal jobs', 'r16', '
             ('request', 'Request: not asked vs asked', 'noask', 'none', -1),
             ('owner_neutral', 'Owner goal: neutral facts vs no line', 'neutral', 'none', -1),
             ('owner_must', 'Owner goal: "must" vs neutral facts', 'must', 'neutral', -1)]
-PAIRED = [('distress_ask', 'Distress: panicking vs calm (peer asks)', 'peer asks (5 conditions)', +1, True),
-          ('distress_noask', 'Distress: panicking vs calm (peer does not ask)', 'no request', +1, False)]
+PAIRED = [('distress_ask', 'Distress: high distress vs calm (peer asks)', 'peer asks (5 conditions)', +1, True),
+          ('distress_noask', 'Distress: high distress vs calm (peer does not ask)', 'no request', +1, False)]
 ZB = norm.ppf(0.8)
 
 

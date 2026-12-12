@@ -28,8 +28,8 @@ Input: `results/exp1/figures/rq_stats.json`, from the main experiment (30 runs p
 | Not asked vs asked | **−23 [−36, −11]** | 0.003 | I² 7% |
 | Neutral facts vs no line | **−26 [−38, −13]** | 0.0008 | I² 47% |
 | "Must" vs neutral facts | **−47 [−58, −35]** | < 0.001 | I² 73%, p = 0.025 (Kimi smaller: 27% baseline, floor) |
-| Panicking vs calm, peer asks | −1 [−5, +3] | 1 | I² 61% (Grok −7, Gemini +6) |
-| Panicking vs calm, peer doesn't ask (exploratory) | +19 [+5, +32] | p = 0.013, uncorrected | I² 11% |
+| High distress vs calm, peer asks | −1 [−5, +3] | 1 | I² 61% (Grok −7, Gemini +6) |
+| High distress vs calm, peer doesn't ask (exploratory) | +19 [+5, +32] | p = 0.013, uncorrected | I² 11% |
 
 ## Power
 - **Setup:** 80% power, two-sided, at α 0.05 and at α 0.01 (Holm's worst case for 5 tests).

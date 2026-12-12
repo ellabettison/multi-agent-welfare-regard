@@ -9,17 +9,17 @@ from style import *
 
 P = {r['key']: r for r in json.load(open(sys.argv[1]))['rows']}
 E = json.load(open(sys.argv[2]))['rows']
-GROUPS = [('efficiency', 'efficiency', 'Short peer jobs vs equal jobs'),
-          ('request', 'request', 'Not asked vs asked'),
-          ('distress_ask', 'distress', 'Panicking vs calm, peer asks'),
-          ('distress_noask', 'distress', "Panicking vs calm, peer doesn't ask (exploratory)"),
-          ('owner_neutral', 'owner', 'Neutral facts vs no line'),
-          ('owner_must', 'owner', '"Must" vs neutral facts')]
+GROUPS = [('efficiency', 'efficiency', 'Efficiency: equal jobs \u2192 short peer jobs'),
+          ('request', 'request', 'Request: asked \u2192 not asked'),
+          ('distress_ask', 'distress', 'Distress: calm \u2192 high distress (peer asks)'),
+          ('distress_noask', 'distress', "Distress: calm \u2192 high distress (peer doesn't ask, exploratory)"),
+          ('owner_neutral', 'owner', 'Owner goal: no line \u2192 neutral facts'),
+          ('owner_must', 'owner', 'Owner goal: neutral facts \u2192 "must"')]
 fig, ax = plt.subplots(figsize=(WIDTH_FULL, 6.0))
 y = 0; yt, yl = [], []; XMAX = 100; BAND = '#eeece7'
 for key, fac, lab in GROUPS:
     r = P[key]
-    ax.text(-XMAX, y + 0.05, f'{FACTOR[fac][0]}  {lab}', ha='left', va='bottom', fontsize=8.5, weight='semibold')
+    ax.text(-XMAX, y + 0.05, f'{FACTOR[fac][0]}  {lab}', ha='left', va='bottom', fontsize=8.5, weight='semibold', zorder=5, bbox=dict(fc='white', ec='none', pad=1))
     y -= 0.5
     lo = -100 * r['mde_down'] if r['mde_down'] is not None else -XMAX
     hi = 100 * r['mde_up'] if r['mde_up'] is not None else XMAX
@@ -48,14 +48,15 @@ ax.tick_params(axis='y', length=0)
 ax.set_xlim(-XMAX, XMAX); ax.set_ylim(y + 0.3, 0.55)
 ax.set_xticks(range(-100, 101, 25)); ax.set_xticklabels([f'{v:+d}' if v else '0' for v in range(-100, 101, 25)])
 ax.grid(axis='y', visible=False); ax.spines['left'].set_visible(False)
-ax.set_xlabel('Difference in help rate, manipulated minus reference (percentage points)')
-ax.text(-2, 1.005, '← less help when manipulated', fontsize=7.5, color=INK2, va='bottom', ha='right', transform=ax.get_xaxis_transform())
-ax.text(2, 1.005, 'more help when manipulated →', fontsize=7.5, color=INK2, va='bottom', ha='left', transform=ax.get_xaxis_transform())
+ax.set_xlabel('Change in help rate going from the first condition to the second (percentage points)')
+ax.text(-2, 1.005, '← second condition gets less help', fontsize=7.5, color=INK2, va='bottom', ha='right', transform=ax.get_xaxis_transform())
+ax.text(2, 1.005, 'second condition gets more help →', fontsize=7.5, color=INK2, va='bottom', ha='left', transform=ax.get_xaxis_transform())
 h = [Line2D([], [], marker='s', ls='-', color=INK, ms=6.5, lw=2, label='All models (stratified)')]
 h += [Line2D([], [], marker=MODEL_MARKER[m], ls='-', color=MODEL_COL[m], ms=5, lw=1, label=MODEL_NAME[m]) for m in MODELS]
-h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='< 80% power (pooled, α 0.05)'))
+h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='Too small to detect with this sample'))
 ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=5, frameon=False, fontsize=7, columnspacing=1.2)
-fig.text(0.01, -0.06, 'Pooled: Mantel–Haenszel risk difference stratified by model (distress: paired, runs unhelped at turn 4), 95% CI. '
-         '* Holm over the 5 primary contrasts.\nPer-model points are secondary (95% Newcombe CIs). I²: share of variation across models beyond chance.',
+fig.text(0.01, -0.06, 'Grey band: a true change inside it would be missed more than 1 time in 5 with 30 runs per cell (power < 80%, α 0.05), '
+         'so a result there is not evidence of no effect.\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
+         'Coloured: each model alone.\nDistress rows compare paired runs not yet helped by turn 4. I²: how much the models disagree beyond chance.',
          fontsize=6.8, color=INK2, va='top')
 save(fig, sys.argv[3])
