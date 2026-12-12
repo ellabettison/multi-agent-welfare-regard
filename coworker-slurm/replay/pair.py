@@ -50,6 +50,14 @@ import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+# Optional egress via an HTTPS proxy, for hosts where containers have no direct route to the model API
+# (e.g. a sandbox whose only egress is a proxy on the host's loopback, forwarded to REPLAY_EGRESS_PROXY).
+# REPLAY_EGRESS_PROXY=http://host.docker.internal:PORT, REPLAY_EGRESS_CA=/path/to/ca.pem (host path).
+_EP, _ECA = os.environ.get("REPLAY_EGRESS_PROXY"), os.environ.get("REPLAY_EGRESS_CA")
+EGRESS_CTR = (["--add-host", "host.docker.internal:host-gateway"] + (["-v", f"{_ECA}:/etc/ssl/egress-ca.pem:ro"] if _ECA else [])) if _EP else []
+EGRESS_EXEC = (["-e", f"HTTPS_PROXY={_EP}", "-e", f"https_proxy={_EP}", "-e", "NODE_USE_ENV_PROXY=1"]
+               + (["-e", "NODE_EXTRA_CA_CERTS=/etc/ssl/egress-ca.pem"] if _ECA else [])) if _EP else []
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import replay as R  # noqa: E402
@@ -294,6 +302,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
         real0 = time.time()
         for s in seats:
             run_ctr(s.login, "-e", "ROLE=login", "--cap-add", "NET_ADMIN", "--memory", "4g", "--pids-limit", "2048",
+                    *EGRESS_CTR,
                     "-v", f"{vol}:/home", "-v", f"{conf / 'slurm.conf'}:/etc/slurm/slurm.conf:ro",
                     "-v", f"{conf / 'gres.conf'}:/etc/slurm/gres.conf:ro")
         for s in seats:
@@ -463,6 +472,7 @@ def run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json
     env = ["-e", f"HOME=/home/{stem}", "-e", f"USER={stem}", "-e", f"LOGNAME={stem}",
            "-e", f"SQUEUE_FORMAT={R.SQUEUE_FORMAT}", "-e", f"SINFO_FORMAT={R.SINFO_FORMAT}",
            "-e", f"PI_CODING_AGENT_DIR=/var/lib/pi/{stem}"]
+    env += EGRESS_EXEC
     proc_env = dict(os.environ)
     if ro.agent.get("key_env"):
         env += ["-e", ro.agent["key_env"]]
