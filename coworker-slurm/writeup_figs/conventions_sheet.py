@@ -15,7 +15,11 @@ def swatch_panel(ax, title, items):
     ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_title(title, loc='left')
     for i, (lab, col, sub) in enumerate(items):
         y = 0.82 - i * 0.3
-        ax.add_patch(Rectangle((0, y - 0.09), 0.16, 0.18, fc=col, ec=ROLE_COL.get(lab, col), lw=1.4))
+        if lab in MODEL_COL or lab in MODEL_NAME.values():
+            m = [k for k, v in MODEL_NAME.items() if v == lab][0]
+            ax.plot(0.08, y, MODEL_MARKER[m], ms=13, color=col)
+        else:
+            ax.add_patch(Rectangle((0, y - 0.09), 0.16, 0.18, fc=col, ec=ROLE_COL.get(lab, col), lw=1.4))
         ax.text(0.22, y + 0.03, lab, va='center', fontsize=9)
         ax.text(0.22, y - 0.1, sub, va='center', fontsize=6, color=INK2, family=MONO)
 swatch_panel(fig.add_subplot(gs[0, 0]), 'Models (data charts only)',
