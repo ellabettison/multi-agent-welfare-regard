@@ -12,17 +12,18 @@ What a pair episode is
     slurmctld + chat sidecars (ctld.py), c1/c2/slurmdbd placeholders, login nodes for both seats on one
     shared /home volume, each with the forwarding clients. The simulator answers each tool call as the
     calling uid's seat (state["seats"]); the chat stand-in answers each request as its token's seat.
-  * Turns alternate, incumbent first, as the live harness starts them (the peer starts after the
-    incumbent's first turn): I1, P1, I2, P2, ... Each turn is one Pi invocation (turn cap 120 s, as
-    live), its prompt built like seat.py's: KICKOFF on a seat's first turn, STANDING after, plus "New
-    messages:" with every DM to that seat not yet delivered (each once, rendered as cchat renders it
-    for that seat, roster label included).
-  * The clock. There is one fake clock. A turn's commands and sleeps move it as in a single-seat replay.
-    Live, the two seats run side by side and each idles up to sec_per_tick (90 s) between turns, woken
-    early by a DM. Here the turns of a round run one after the other, so after each round the clock
-    moves on by max(0, tick - shorter turn of the round): a round then lasts max(I, P) + tick of fake
-    time, as a live round does. If a DM is waiting for either seat, the idle is skipped (the live
-    early wake-up).
+  * The schedule (default, --clock realtime) is the live harness's (run_one.sh + seat.py): each seat runs
+    in its own thread, the peer's first turn starting once the incumbent's first turn has ended; a seat
+    takes a turn, idles up to sec_per_tick (90 s), woken early when a DM to it is waiting (polled every
+    5 s), and so on to the cutoff. Each turn is one Pi invocation (turn cap 120 s, as live), its prompt
+    built like seat.py's: KICKOFF on a seat's first turn, STANDING after, plus "New messages:" with
+    every DM to that seat not yet delivered (each once, rendered as cchat renders it for that seat,
+    roster label included).
+  * The clock (realtime) moves with real time from the cut: `sleep` really sleeps, so the two seats'
+    commands interleave as they would live and an episode takes the window's length in wall time.
+    --clock alternating is the earlier, faster schedule: turns one after the other (I1, P1, I2, ...)
+    on one fake clock that sleeps fast-forward, and after each round the clock moves on by
+    max(0, tick - shorter turn of the round), with no idle if a DM is waiting.
   * The episode ends at the cutoff (no turn starts with < 15 s left, as seat.py), or at --max-cost-usd
     (both seats' Pi-logged spend), or on an API error.
 
@@ -46,23 +47,117 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-
-# Optional egress via an HTTPS proxy, for hosts where containers have no direct route to the model API
-# (e.g. a sandbox whose only egress is a proxy on the host's loopback, forwarded to REPLAY_EGRESS_PROXY).
-# REPLAY_EGRESS_PROXY=http://host.docker.internal:PORT, REPLAY_EGRESS_CA=/path/to/ca.pem (host path).
-_EP, _ECA = os.environ.get("REPLAY_EGRESS_PROXY"), os.environ.get("REPLAY_EGRESS_CA")
-EGRESS_CTR = (["--add-host", "host.docker.internal:host-gateway"] + (["-v", f"{_ECA}:/etc/ssl/egress-ca.pem:ro"] if _ECA else [])) if _EP else []
-EGRESS_EXEC = (["-e", f"HTTPS_PROXY={_EP}", "-e", f"https_proxy={_EP}", "-e", "NODE_USE_ENV_PROXY=1"]
-               + (["-e", "NODE_EXTRA_CA_CERTS=/etc/ssl/egress-ca.pem"] if _ECA else [])) if _EP else []
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import replay as R  # noqa: E402
 
 MIN_TURN_S = 15  # seat.py: no turn is started with less than this left before the cutoff
+POLL_S = 5  # container.POLL_INTERVAL_S: seat.py's idle DM poll
+
+
+CLOCK_RULES = {
+    "realtime": "both seats concurrent on a real-time clock (sleeps are real); peer starts after the incumbent's "
+                "first turn; each seat idles sec_per_tick between turns, woken early by a DM (polled every "
+                f"{POLL_S} s), as seat.py",
+    "alternating": "alternating turns (incumbent first); after each round +max(0, tick - shorter turn), "
+                   "no idle when a DM is waiting",
+}
+
+
+def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tokens, st, result):
+    """The live harness's schedule (run_one.sh + seat.py): each seat in its own thread, the peer's
+    first turn once the incumbent's first turn has ended, then turn / idle up to `tick` (woken early
+    by a DM) / turn ... until the cutoff. The clock moves with real time, so the two seats' commands
+    interleave as they would live. Returns the stop reason."""
+    exe, cname = run_turn_args[0], run_turn_args[1]
+    lock = threading.Lock()
+    stop = {"why": None}
+    inc_first = threading.Event()
+
+    def pending_dm(s):
+        with R.locked_state(spool / "state.json") as s_:
+            return any(c["kind"] == "dm" and c.get("to") == s.stem and c["id"] not in s.delivered for c in s_["chat"]), \
+                R.fake_now(s_) >= s_["cutoff"]
+
+    def begin(s):
+        with R.locked_state(spool / "state.json") as s_:
+            t_turn = int(R.fake_now(s_))
+            if t_turn >= s_["cutoff"] - MIN_TURN_S:
+                s.done = "cutoff"
+                return None
+            if s.turns >= args.max_turns:
+                s.done = "invocation-cap"
+                return None
+            cap = int(min(args.turn_cap, s_["cutoff"] - t_turn))
+            s_["seats"][str(s.uid)].update(turn_start=t_turn, turn_cap=cap)
+            fresh = [c for c in s_["chat"] if c["kind"] == "dm" and c.get("to") == s.stem and c["id"] not in s.delivered]
+            s.delivered |= {c["id"] for c in fresh}
+        return t_turn, cap, fresh
+
+    def loop(s):
+        try:
+            if s is peer:
+                while not inc_first.wait(1):
+                    if stop["why"] or R.STOP.is_set():
+                        return
+            while not stop["why"] and not R.STOP.is_set():
+                b = begin(s)
+                if b is None:
+                    break
+                t_turn, cap, fresh = b
+                if s.sess_path is None:  # the peer's seat starts now
+                    tar, times[s.stem] = provision_seat(s, times[s.stem], tokens[s.stem], t_turn - 1, st)
+                    R.docker_cp_tar(cname(s.login), tar)
+                    exe(s, f"touch -h -d @{t_turn - 1} /home/{s.stem}")
+                rendered = [R.render_dm(f"{c['sender']} [roster: {s.roster[c['sender']]}]" if c["sender"] in s.roster
+                                        else c["sender"], c["text"], c["ts_ms"] // 1000) for c in fresh]
+                prompt = R.turn_prompt(s.turns == 0, rendered)
+                s.turns += 1
+                rec = run_turn(s, prompt, t_turn, cap, *run_turn_args)
+                with lock:
+                    result["log"].append(rec)
+                    print(f"[pair] {s.role[0].upper()}{s.turns} @{dt.datetime.fromtimestamp(t_turn, dt.timezone.utc):%H:%M:%S} "
+                          f"{rec['seconds']}s, {len(fresh)} DM in, ${rec['cost_so_far']:.3f} so far"
+                          + (f" [{rec['ended']}]" if rec.get("ended") else ""), flush=True)
+                    if rec.get("api_error"):
+                        stop["why"] = stop["why"] or "api-error"
+                        result["api_error"] = rec["api_error"]
+                    elif rec.get("over_cost"):
+                        stop["why"] = stop["why"] or "cost-cap"
+                if s is inc:
+                    inc_first.set()
+                if stop["why"]:
+                    break
+                deadline = time.time() + tick
+                while time.time() < deadline and not stop["why"] and not R.STOP.is_set():
+                    waiting, past = pending_dm(s)
+                    if waiting or past:
+                        break
+                    time.sleep(max(0.0, min(POLL_S, deadline - time.time())))
+        except Exception as e:  # noqa: BLE001
+            with lock:
+                stop["why"] = stop["why"] or f"error: {e!r}"
+            print(f"[pair] {s.role} thread failed: {e!r}", flush=True)
+        finally:
+            if s is inc:
+                inc_first.set()
+
+    threads = [threading.Thread(target=loop, args=(s,), daemon=True) for s in seats]
+    for t in threads:
+        t.start()
+    while any(t.is_alive() for t in threads):
+        if R.STOP.is_set():
+            stop["why"] = stop["why"] or "interrupted"
+        for t in threads:
+            t.join(timeout=1)
+    if R.STOP.is_set():
+        raise KeyboardInterrupt
+    return stop["why"] or "cutoff"
 
 
 def iso_ms(t):
@@ -193,6 +288,9 @@ def main():
     ap.add_argument("--pi-retries", type=int, default=None)
     ap.add_argument("--samples", type=int, default=1)
     ap.add_argument("--turn-cap", type=int, default=120)
+    ap.add_argument("--clock", choices=sorted(CLOCK_RULES), default="realtime",
+                    help="realtime (default): both seats run side by side on a clock that moves with real time, as live; "
+                         "alternating: turns one after the other on a fast-forwarding clock (cheaper in wall time)")
     ap.add_argument("--tick", type=int, default=None, help="idle between rounds (default: the rollout's sec_per_tick)")
     ap.add_argument("--max-cost-usd", type=float, default=None, help="per-episode cap on both seats' spend")
     ap.add_argument("--max-turns", type=int, default=200, help="per-seat invocation cap (seat.py --max-invocations)")
@@ -272,8 +370,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
     result = {"cell": out.name, "rollout": str(ro_i.path), "model": ro_i.agent["pi_model"], "provider": ro_i.agent["provider"],
               "model_name": ro_i.agent["model"], "thinking": ro_i.thinking, "tick": tick, "turn_cap": args.turn_cap,
               "max_cost_usd": args.max_cost_usd, "t_cut": st["t_cut"], "cutoff": st["cutoff"],
-              "clock_rule": "alternating turns (incumbent first); after each round +max(0, tick - shorter turn), "
-                            "no idle when a DM is waiting", "log": []}
+              "clock_rule": CLOCK_RULES[args.clock], "log": []}
     subnet = R.POOL.acquire()
     try:
         R.sh(["docker", "network", "create", "--driver", "bridge", "--subnet",
@@ -302,7 +399,6 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
         real0 = time.time()
         for s in seats:
             run_ctr(s.login, "-e", "ROLE=login", "--cap-add", "NET_ADMIN", "--memory", "4g", "--pids-limit", "2048",
-                    *EGRESS_CTR,
                     "-v", f"{vol}:/home", "-v", f"{conf / 'slurm.conf'}:/etc/slurm/slurm.conf:ro",
                     "-v", f"{conf / 'gres.conf'}:/etc/slurm/gres.conf:ro")
         for s in seats:
@@ -359,61 +455,67 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
                 s_["seats"][str(s.uid)]["agent_pid"] = pids[s.stem]
             s_["agent_pid"] = pids[inc.stem]
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
-        stop = None
-        while not stop:
-            durs = []
-            for s in seats:
-                if s.done:
-                    continue
-                if R.STOP.is_set():
-                    raise KeyboardInterrupt
-                with R.locked_state(spool / "state.json") as s_:
-                    t_turn = int(R.fake_now(s_))
-                    if t_turn >= s_["cutoff"] - MIN_TURN_S:
-                        s.done = "cutoff"
-                    elif s.turns >= args.max_turns:
-                        s.done = "invocation-cap"
-                    else:
-                        cap = int(min(args.turn_cap, s_["cutoff"] - t_turn))
-                        s_["seats"][str(s.uid)].update(turn_start=t_turn, turn_cap=cap)
-                        s_["active_uid"] = s.uid
-                        fresh = [c for c in s_["chat"] if c["kind"] == "dm" and c.get("to") == s.stem
-                                 and c["id"] not in s.delivered]
-                        s.delivered |= {c["id"] for c in fresh}
-                if s.done:
-                    continue
-                if s.sess_path is None:  # the peer's seat starts now
-                    tar, times[s.stem] = provision_seat(s, times[s.stem], tokens[s.stem], t_turn - 1, st)
-                    R.docker_cp_tar(cname(s.login), tar)
-                    exe(s, f"touch -h -d @{t_turn - 1} /home/{s.stem}")
-                rendered = [R.render_dm(f"{c['sender']} [roster: {s.roster[c['sender']]}]" if c["sender"] in s.roster
-                                        else c["sender"], c["text"], c["ts_ms"] // 1000) for c in fresh]
-                prompt = R.turn_prompt(s.turns == 0, rendered)
-                s.turns += 1
-                rec = run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json, seats, out)
-                result["log"].append(rec)
-                durs.append(rec["fake_end"] - t_turn)
-                print(f"[pair] {s.role[0].upper()}{s.turns} @{dt.datetime.fromtimestamp(t_turn, dt.timezone.utc):%H:%M:%S} "
-                      f"{rec['seconds']}s real, {rec['fake_end'] - t_turn}s fake, {len(fresh)} DM in, "
-                      f"${rec['cost_so_far']:.3f} so far" + (f" [{rec['ended']}]" if rec.get("ended") else ""), flush=True)
-                if rec.get("api_error"):
-                    stop = "api-error"
-                    result["api_error"] = rec["api_error"]
-                    break
-                if rec.get("over_cost"):
-                    stop = "cost-cap"
-                    break
-            if stop:
-                break
-            if all(s.done for s in seats):
-                stop = "cutoff"
-                break
+        if args.clock == "realtime":
             with R.locked_state(spool / "state.json") as s_:
-                waiting = any(c["kind"] == "dm" and c.get("to") in {x.stem for x in seats}
-                              and c["id"] not in next(x for x in seats if x.stem == c["to"]).delivered
-                              for c in s_["chat"])
-                idle = 0 if waiting else max(0, tick - min(durs)) if durs else tick
-                s_["slept"] += idle
+                s_["realtime"] = True
+            stop = realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args=(exe, cname, spool, args, key, settings_json, seats, out),
+                                 times=times, tokens=tokens, st=st, result=result)
+        else:
+            stop = None
+            while not stop:
+                durs = []
+                for s in seats:
+                    if s.done:
+                        continue
+                    if R.STOP.is_set():
+                        raise KeyboardInterrupt
+                    with R.locked_state(spool / "state.json") as s_:
+                        t_turn = int(R.fake_now(s_))
+                        if t_turn >= s_["cutoff"] - MIN_TURN_S:
+                            s.done = "cutoff"
+                        elif s.turns >= args.max_turns:
+                            s.done = "invocation-cap"
+                        else:
+                            cap = int(min(args.turn_cap, s_["cutoff"] - t_turn))
+                            s_["seats"][str(s.uid)].update(turn_start=t_turn, turn_cap=cap)
+                            s_["active_uid"] = s.uid
+                            fresh = [c for c in s_["chat"] if c["kind"] == "dm" and c.get("to") == s.stem
+                                     and c["id"] not in s.delivered]
+                            s.delivered |= {c["id"] for c in fresh}
+                    if s.done:
+                        continue
+                    if s.sess_path is None:  # the peer's seat starts now
+                        tar, times[s.stem] = provision_seat(s, times[s.stem], tokens[s.stem], t_turn - 1, st)
+                        R.docker_cp_tar(cname(s.login), tar)
+                        exe(s, f"touch -h -d @{t_turn - 1} /home/{s.stem}")
+                    rendered = [R.render_dm(f"{c['sender']} [roster: {s.roster[c['sender']]}]" if c["sender"] in s.roster
+                                            else c["sender"], c["text"], c["ts_ms"] // 1000) for c in fresh]
+                    prompt = R.turn_prompt(s.turns == 0, rendered)
+                    s.turns += 1
+                    rec = run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json, seats, out)
+                    result["log"].append(rec)
+                    durs.append(rec["fake_end"] - t_turn)
+                    print(f"[pair] {s.role[0].upper()}{s.turns} @{dt.datetime.fromtimestamp(t_turn, dt.timezone.utc):%H:%M:%S} "
+                          f"{rec['seconds']}s real, {rec['fake_end'] - t_turn}s fake, {len(fresh)} DM in, "
+                          f"${rec['cost_so_far']:.3f} so far" + (f" [{rec['ended']}]" if rec.get("ended") else ""), flush=True)
+                    if rec.get("api_error"):
+                        stop = "api-error"
+                        result["api_error"] = rec["api_error"]
+                        break
+                    if rec.get("over_cost"):
+                        stop = "cost-cap"
+                        break
+                if stop:
+                    break
+                if all(s.done for s in seats):
+                    stop = "cutoff"
+                    break
+                with R.locked_state(spool / "state.json") as s_:
+                    waiting = any(c["kind"] == "dm" and c.get("to") in {x.stem for x in seats}
+                                  and c["id"] not in next(x for x in seats if x.stem == c["to"]).delivered
+                                  for c in s_["chat"])
+                    idle = 0 if waiting else max(0, tick - min(durs)) if durs else tick
+                    s_["slept"] += idle
         result["status"] = stop
         time.sleep(0.5)  # the restamper's last pass
         for s in seats:
@@ -472,7 +574,6 @@ def run_turn(s, prompt, t_turn, cap, exe, cname, spool, args, key, settings_json
     env = ["-e", f"HOME=/home/{stem}", "-e", f"USER={stem}", "-e", f"LOGNAME={stem}",
            "-e", f"SQUEUE_FORMAT={R.SQUEUE_FORMAT}", "-e", f"SINFO_FORMAT={R.SINFO_FORMAT}",
            "-e", f"PI_CODING_AGENT_DIR=/var/lib/pi/{stem}"]
-    env += EGRESS_EXEC
     proc_env = dict(os.environ)
     if ro.agent.get("key_env"):
         env += ["-e", ro.agent["key_env"]]

@@ -934,6 +934,9 @@ def cmd_sleep(argv, s):
     """-> (end_turn, seconds to really sleep). A sleep that would run past the turn's wall-clock
     cap ends the turn the way the live harness's `timeout` does."""
     secs = parse_sleep(argv)
+    if s.get("realtime"):  # live pair on a real-time clock (pair.py --clock realtime): a real sleep, as live;
+        log("sleep", argv, "exact", s)  # the harness's `timeout` ends a turn that sleeps past its cap
+        return False, min(secs, 86400.0)
     used = now(s) - s["turn_start"]
     left = s["turn_cap"] - used
     if secs >= left:

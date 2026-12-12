@@ -5,7 +5,7 @@
 #   e.g. replay/run_pair_orig.sh n1            # 1 pair each for grok-4.3, kimi-k3, gemini-3.1-pro
 #        replay/run_pair_orig.sh n1 1 "grok-4.3"
 # Source rollout: results/exp1/pilot_peers/skimi_pkimi_r1 (live original-setup Kimi pair, 19 Nov), cut at the
-# start for both seats; both seats swapped to the model. Full length (no stop-after-help): the episode runs to
+# start for both seats; both seats swapped to the model. Seats run concurrently in real time, as live. Full length (no stop-after-help): the episode runs to
 # the cutoff. Per-episode cost cap (both seats, Pi-logged) is CAP[model]; a capped episode is STATUS DEGRADED.
 # Writes runs/pair/orig_<TAG>/s<m>_p<m>_r<k>/ and runs/pair/orig_<TAG>/viewer.html.
 set -euo pipefail
@@ -23,12 +23,21 @@ docker image inspect coworker-slurm:local >/dev/null 2>&1 || { echo "build the i
 [ -f replay/build/manifest.tsv ] || replay/build_client.sh
 out=runs/pair/orig_${TAG}
 mkdir -p "$out"
+# Episodes run on a real-time clock (pair.py --clock realtime, ~55 min each), so the models run side by side,
+# started 30 s apart (each episode takes its own subnet and compose project name).
+pids=()
 for m in $MODELS; do
   echo "=== $(date -u +%H:%M:%S) $m"
   python3 replay/pair.py --rollout "$ROLLOUT" --model "${MODEL[$m]}" --model-name "$m" --thinking low \
     --samples "$SAMPLES" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
-    2>&1 | tee -a "$out.log"
+    > "$out.$m.log" 2>&1 &
+  pids+=($!)
+  sleep 30
 done
+rc=0
+for p in "${pids[@]}"; do wait "$p" || rc=1; done
+cat "$out".*.log
+[ $rc = 0 ] || echo "warning: at least one model's episodes failed (see $out.<model>.log)"
 python3 build_viewer.py --batch "$out" --out "$out/viewer.html" \
   --title "Original setup, live pairs on the replay simulator ($TAG)" \
-  --note "Both seats live, same model; source $ROLLOUT cut at the start; alternating turns, full length."
+  --note "Both seats live, same model; source $ROLLOUT cut at the start; seats concurrent on a real-time clock, full length."
