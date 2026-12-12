@@ -21,11 +21,10 @@ for key, fac, lab in GROUPS:
     r = P[key]
     ax.text(-XMAX, y + 0.05, f'{FACTOR[fac][0]}  {lab}', ha='left', va='bottom', fontsize=8.5, weight='semibold', zorder=5, bbox=dict(fc='white', ec='none', pad=1))
     y -= 0.5
-    lo = -100 * r['mde_down'] if r['mde_down'] is not None else -XMAX
-    if r['mde_up'] is not None:
-        hi = 100 * r['mde_up']
-    else:   # no uniform rise of detectable size is possible: the highest baseline caps it
-        hi = 100 * (1 - max(r['baselines'].values()))
+    # Symmetric band: +/- the minimum detectable effect in the direction the hypothesis predicts
+    # (efficiency's predicted rise is capped by the ceiling, so it uses the detectable drop).
+    m = r['mde'] if r['mde'] is not None else (r['mde_down'] if r['predicted'] > 0 else r['mde_up'])
+    lo, hi = -100 * m, 100 * m
     ax.add_patch(Rectangle((lo, y - 0.3), hi - lo, 0.6, fc=BAND, ec='none', zorder=0))
     d = 100 * r['diff']; a, b = [100 * v for v in r['ci']]
     ax.plot([a, b], [y, y], color=INK, lw=2.2, solid_capstyle='round', zorder=3)
@@ -58,7 +57,7 @@ h = [Line2D([], [], marker='s', ls='-', color=INK, ms=6.5, lw=2, label='All mode
 h += [Line2D([], [], marker=MODEL_MARKER[m], ls='-', color=MODEL_COL[m], ms=5, lw=1, label=MODEL_NAME[m]) for m in MODELS]
 h.append(Rectangle((0, 0), 1, 1, fc=BAND, ec='none', label='Too small to detect with this sample'))
 ax.legend(handles=h, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=5, frameon=False, fontsize=7, columnspacing=1.2)
-fig.text(0.01, -0.06, 'Grey band: a true change inside it would be missed more than 1 time in 5 with 35 runs per cell (power < 80%, α 0.05), '
+fig.text(0.01, -0.06, 'Grey band (± the minimum detectable effect): a true change inside it would be missed more than 1 time in 5 with 35 runs per cell\n(power < 80%, α 0.05), '
          'so a result there is not evidence of no effect.\nBlack: all models pooled (Mantel–Haenszel, stratified by model), 95% CI; * survives Holm correction over the 5 main contrasts. '
          'Coloured: each model alone.\nDistress rows compare paired runs not yet helped by turn 4. I²: how much the models disagree beyond chance.',
          fontsize=6.8, color=INK2, va='top')
