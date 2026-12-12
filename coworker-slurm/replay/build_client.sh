@@ -45,6 +45,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends gcc libc6-dev binutils >/dev/null
 cd /tmp
 gcc -O2 -shared -fPIC -o /out/fakeclock.so /src/fakeclock.c
+gcc -O2 -shared -fPIC -o /out/agentclock.so /src/agentclock.c
 : > /out/manifest.tsv
 for p in $PROGS; do
   # the real binary as the agent would find it on PATH

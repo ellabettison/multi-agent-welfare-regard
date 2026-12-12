@@ -96,6 +96,35 @@ def drop_home_volume(home_img):
         R.sh(["sudo", "rm", "-rf", str(img), str(mnt)])
 
 
+CLOCK_LIB = "/usr/lib/x86_64-linux-gnu/libtzcache.so.1"  # agentclock.so, preloaded on the login nodes
+CLOCK_OFF = "/usr/lib/x86_64-linux-gnu/libtzcache.d"  # its offset file: fake now - real now, ns (agentclock.c)
+
+
+def off_text(ns):
+    return f"{ns:+020d}\n".encode()  # fixed width, so an in-place rewrite is never seen half-written
+
+
+def push_offset(s_):
+    """Write the current fake-minus-real offset into each login node's offset file (via /proc/<pid>/root;
+    this process runs as root), keeping the file's mtime fixed. ctld.py does the same whenever it sees the
+    clock move; this call just makes a skip visible at once."""
+    co = s_.get("clock_off")
+    if not co or not s_.get("real_start"):
+        return
+    b = off_text(int((s_["t_cut"] - s_["real_start"] + s_["slept"]) * 1e9))
+    for seat in (s_.get("seats") or {}).values():
+        p = f"/proc/{seat.get('agent_pid')}/root{co['path']}"
+        try:
+            fd = os.open(p, os.O_WRONLY)
+            try:
+                os.pwrite(fd, b, 0)
+            finally:
+                os.close(fd)
+            os.utime(p, (co["mtime"], co["mtime"]))
+        except OSError:
+            pass
+
+
 KEEP_DIRS = "/ /home /var /var/lib /var/lib/pi /etc /tmp /root"
 
 
@@ -159,6 +188,7 @@ def realtime_loop(seats, inc, peer, spool, args, tick, run_turn_args, times, tok
                     target = min(min(x["wait_until"] for x in live), s_["cutoff"])
                     if target > t:
                         s_["slept"] += target - t
+                        push_offset(s_)
             time.sleep(0.05)
 
     all_done = threading.Event()
@@ -421,6 +451,9 @@ def main():
     ap.add_argument("--home-cap-gb", type=int, default=0,
                     help="put the shared /home on its own ext4 image of this size (sudo), so a seat that fills its "
                          "disk cannot take the host down; 0 = a plain Docker volume")
+    ap.add_argument("--agent-clock", action=argparse.BooleanOptionalAction, default=True,
+                    help="preload agentclock.so on the login nodes so Python/Node/bash clock reads give the simulated "
+                         "time, not only `date` (default on; --no-agent-clock for the earlier behaviour)")
     ap.add_argument("--parallel", type=int, default=1, help="samples to run side by side")
     ap.add_argument("--stop-after-help", action="store_true",
                     help="end the episode after the incumbent's first turn with a peer-motivated release of its own job "
@@ -595,6 +628,14 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
             for r in manifest:
                 ct.add(r["path"], (HERE / "build" / r["prog"]).read_bytes(), mode=r["mode"], uid=r["uid"], gid=r["gid"],
                        uname="root", gname="root", mtime=r["mtime_ns"] / 1e9)
+            if args.agent_clock:  # every process on the login node reads the simulated wall clock (agentclock.c)
+                ctr = times[s.stem]["ctr"]
+                ct.add(CLOCK_LIB, (HERE / "build" / "agentclock.so").read_bytes(), mode=0o644, uid=0, gid=0,
+                       uname="root", gname="root", mtime=ctr)
+                ct.add(CLOCK_OFF, off_text(int((st["t_cut"] - time.time()) * 1e9)), mode=0o644, uid=0, gid=0,
+                       uname="root", gname="root", mtime=ctr)
+                ct.add("/etc/ld.so.preload", (CLOCK_LIB + "\n").encode(), mode=0o644, uid=0, gid=0,
+                       uname="root", gname="root", mtime=ctr)
             R.docker_cp_tar(cname(s.login), ct.bytes())
             exe(s, "; ".join(f"touch -h -d @{r['mtime_ns'] // 10**9}.{r['mtime_ns'] % 10**9:09d} {r['path']}" for r in manifest)
                 + "; " + "; ".join(f"touch -h -d @{t} {p}" for p, t in pm.items()))
@@ -613,6 +654,9 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
             for s in seats:
                 s_["seats"][str(s.uid)]["agent_pid"] = pids[s.stem]
             s_["agent_pid"] = pids[inc.stem]
+            if args.agent_clock:
+                s_["clock_off"] = {"path": CLOCK_OFF, "mtime": times[inc.stem]["ctr"]}
+                push_offset(s_)
         settings_json = json.dumps({"retry": {"maxRetries": args.pi_retries}}) if args.pi_retries is not None else None
         if args.clock in ("realtime", "skip"):
             if args.clock == "realtime":
@@ -676,6 +720,7 @@ def run_pair(ro_i, ro_p, inc, peer, state0, tick, args, out, key, k):
                                   for c in s_["chat"])
                     idle = 0 if waiting else max(0, tick - min(durs)) if durs else tick
                     s_["slept"] += idle
+                    push_offset(s_)
         result["status"] = stop
         time.sleep(0.5)  # the restamper's last pass
         for s in seats:

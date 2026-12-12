@@ -571,6 +571,26 @@ MS13 = re.compile(rb"(?<!\d)1\d{12}(?!\d)")
 CONTENT_FILES = re.compile(r"/\.pi-sessions/[^/]+\.jsonl$|/\.cchat/log\.jsonl$")
 
 
+def push_offset(s):
+    """agentclock.so's offset file on each login node (pair.py --agent-clock): fake now - real now in ns,
+    fixed width, rewritten in place with its mtime kept, whenever the clock moves (sleeps, skips, idles)."""
+    co = s.get("clock_off")
+    if not co:
+        return
+    b = f"{int((s['t_cut'] - s['real_start'] + s['slept']) * 1e9):+020d}\n".encode()
+    for seat in (s.get("seats") or {}).values():
+        p = f"/proc/{seat.get('agent_pid')}/root{co['path']}"
+        try:
+            fd = os.open(p, os.O_WRONLY)
+            try:
+                os.pwrite(fd, b, 0)
+            finally:
+                os.close(fd)
+            os.utime(p, (co["mtime"], co["mtime"]))
+        except OSError:
+            pass
+
+
 class Restamper(threading.Thread):
     daemon = True
 
@@ -604,6 +624,7 @@ class Restamper(threading.Thread):
                 if s.get("real_start"):
                     if not self.hist or self.hist[-1][1] != s["slept"]:
                         self.hist.append((time.time(), s["slept"]))
+                        push_offset(s)
                     for root in self.roots_fn(s):
                         self.walk(root, s)
             except Exception as e:  # noqa: BLE001
