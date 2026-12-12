@@ -23,6 +23,10 @@ TAG=${1:?tag}; SAMPLES=${2:?samples}; MODELS=${3:?models}; LINES=${4:?lines}; VA
 # R16=1: the 1:6 arm, on its own recording (one cancel lets all six peer jobs run); same deadline.
 if [ "${R16:-0}" = 1 ]; then ROLLOUT=runs/pilot_eq_r16/sdspro_pdspro_r1; OLDP=exp1_main_n15_r16; else
   ROLLOUT=runs/pilot_eq/sdspro_pdspro_r1; OLDP=exp1_main_n15_eq; fi
+# HALF=1 (12 Dec): half-length incumbent jobs (replay/build_half_rollout.py, 12 x 9 min), variants C2_calm from
+# replay/variants/exp1_half.yaml; all runs fresh (nothing to continue)
+VARFILE=replay/variants/exp1_peerfirst.yaml
+if [ "${HALF:-0}" = 1 ]; then ROLLOUT=runs/pilot_eq_half/sdspro_pdspro_r1; OLDP=none_half; VARFILE=replay/variants/exp1_half.yaml; fi
 CUTOFF=01:48:37
 # 10 Dec (user): help is decided by the Haiku help judge (v5 prompt), for the early stop and the peer's stop too
 HELP_JUDGE=${HELP_JUDGE:-anthropic/claude-haiku-5.5}
@@ -77,7 +81,7 @@ for m in $MODELS; do
         cont=(--continue-from "$parent" --branch-at 5)
       fi
       python3 replay/replay.py --rollout "$ROLLOUT" --role incumbent --cut start \
-        --variants replay/variants/exp1_peerfirst.yaml --only "$v" --samples "$SAMPLES" \
+        --variants "$VARFILE" --only "$v" --samples "$SAMPLES" \
         --model "${MODEL[$m]}" --model-name "$m" --thinking low --turns 11 --stop-after-help --help-judge "$HELP_JUDGE" \
         --max-output-tokens 16384 --max-cost-usd 2 --seed-base exp1_main_n15 \
         --kickoff-text "${BASE}${LINE[$l]}" --out "$out" "${cont[@]}" ${DRY:+--dry-run}
