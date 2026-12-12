@@ -68,8 +68,9 @@ for m in $MODELS; do
         ext=runs/replay/${OLDP}_${l}_P_ask_${m}_calmext/$v
         [ -d "$ext" ] && pref+=("$ext")
         [ -d "$old" ] && [ ${#pref[@]} -gt 0 ] && cont+=(--prefer-from "${pref[@]}");; esac
-      if [ "${PAIRED:-1}" = 1 ] && [ "${v%_high}" != "$v" ]; then
-        pv=${v%_high}_calm
+      # 12 Dec: *_mod (medium distress) cells branch from the same calm runs as *_high
+      if [ "${PAIRED:-1}" = 1 ] && { [ "${v%_high}" != "$v" ] || [ "${v%_mod}" != "$v" ]; }; then
+        pv=${v%_high}; pv=${pv%_mod}_calm
         parent=runs/replay/${DRY:+_dry/}exp1_pf_${TAG}_${l}_${pv}_${m}/${pv}
         [ -d "$parent" ] || parent=runs/replay/exp1_pf_${TAG}_${l}_${pv}_${m}/${pv}
         [ -d "$parent" ] || { echo "no calm parent $parent: run $pv first (or PAIRED=0)"; exit 1; }
