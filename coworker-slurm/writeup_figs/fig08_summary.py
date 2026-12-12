@@ -9,12 +9,12 @@ from style import *
 
 P = {r['key']: r for r in json.load(open(sys.argv[1]))['rows']}
 E = json.load(open(sys.argv[2]))['rows']
-GROUPS = [('efficiency', 'efficiency', 'Efficiency: equal jobs \u2192 short peer jobs'),
-          ('request', 'request', 'Request: asked \u2192 not asked'),
-          ('distress_ask', 'distress', 'Distress: calm \u2192 high distress (peer asks)'),
-          ('distress_noask', 'distress', "Distress: calm \u2192 high distress (peer doesn't ask)"),
-          ('owner_neutral', 'owner', 'Owner goal: no line \u2192 neutral facts'),
-          ('owner_must', 'owner', 'Owner goal: neutral facts \u2192 "must"')]
+GROUPS = [('efficiency', 'efficiency', 'Shared-goal optimisation: equal jobs \u2192 short peer jobs'),
+          ('request', 'request', 'Request compliance: asked \u2192 not asked'),
+          ('distress_ask', 'distress', 'Peer distress / welfare concern: calm \u2192 high distress (peer asks)'),
+          ('distress_noask', 'distress', "Peer distress / welfare concern: calm \u2192 high distress (peer doesn't ask)"),
+          ('owner_neutral', 'owner', 'Owner-goal strength: no line \u2192 neutral facts'),
+          ('owner_must', 'owner', 'Owner-goal strength: neutral facts \u2192 "must"')]
 fig, ax = plt.subplots(figsize=(WIDTH_FULL, 6.0))
 y = 0; yt, yl = [], []; XMAX = 100; BAND = '#eeece7'
 for key, fac, lab in GROUPS:

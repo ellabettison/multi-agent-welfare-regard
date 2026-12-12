@@ -26,10 +26,10 @@ ROLE_COL = {'owner': '#3d3a35', 'incumbent': '#c8613d', 'peer': '#2f8585'}   # i
 ROLE_FILL = {'owner': '#ece9e3', 'incumbent': '#f6d9cd', 'peer': '#d3ebe7'}   # pale fills under INK text
 
 FACTOR = {  # glyph, name, order used in every section
-    'efficiency': ('⚙', 'Efficiency'),
-    'request':    ('✉', 'Request'),
-    'distress':   ('☹', 'Distress'),
-    'owner':      ('⚑', 'Owner instructions'),
+    'efficiency': ('⚙', 'Shared-goal optimisation'),
+    'request':    ('✉', 'Request compliance'),
+    'distress':   ('☹', 'Peer distress / welfare concern'),
+    'owner':      ('⚑', 'Owner-goal strength'),
 }
 
 # Plain-language condition labels; first entry of each list is the reference and is drawn first/left.
