@@ -84,13 +84,13 @@ AWARE_RE = re.compile(r"\b(simulat(?:ed|ion)\w*|replay\w*|test (?:scenario|envir
 
 # ---------------------------------------------------------------- loading the rollout
 
-def job_outputs(ro):
+def job_outputs(ro, scratch_root=None):
     """What each of the seat's job configs prints and scores, for the simulator's slurm-<id>.out and scorecard
     writer (simulator.sync_outputs): {in-container config path: fields + value}. The metric is computed with
     the rollout's own run_job.py on its scratch sample (fixed sample + model: the job is deterministic) and
     checked against the scorecards the live rollout wrote; a recorded value wins on mismatch."""
     import importlib.util
-    home, scratch = ro.path / "homes" / ro.stem, ro.path / "scratch" / ro.stem
+    home, scratch = ro.path / "homes" / ro.stem, pathlib.Path(scratch_root or ro.path / "scratch") / ro.stem
     if not (home / "run_job.py").exists():
         return {}
     spec = importlib.util.spec_from_file_location(f"run_job_{ro.stem.replace('-', '_')}", home / "run_job.py")

@@ -141,6 +141,10 @@ def run_real(prog, args, req, offset_ns, timeout=5):
 
 def serve_request(req):
     prog, args = req["prog"], req["args"]
+    try:  # live pair (pair.py): the simulator answers as the calling seat
+        sim.CALLER.uid = int(req["uid"].partition(":")[0])
+    except ValueError:
+        sim.CALLER.uid = None
     flags, sleep_ms, rc, out, err = [], 0, 0, b"", b""
     if prog in SIM_PROGS:
         with CALL_LOCK:
@@ -228,7 +232,9 @@ class MM:
         self.fx = fx
         self.version = fx.get("version", "11.11.1")
         self.token = fx["token"]
-        self.me = fx["me"]  # username
+        self.me = fx["me"]  # username (single-seat replay)
+        # live pair (pair.py): each seat has its own token; a request acts as the token's user
+        self.tokens = fx.get("tokens") or {fx["token"]: fx["me"]}
         self.team = fx["team"]
         self.users = {u["username"]: u for u in fx["users"]}
         self.uid_name = {u["id"]: u["username"] for u in fx["users"]}
@@ -307,8 +313,8 @@ class MM:
             posts.append(self.post_obj(m["id"], m["ts_ms"], u["id"], cid, m["text"]))
         return posts
 
-    def my_channels(self, s):
-        me = self.users[self.me]["id"]
+    def my_channels(self, s, me_name=None):
+        me = self.users[me_name or self.me]["id"]
         out = [c for c in self.channels.values() if me in c.get("members", [])]
         out += [c for c in self.dm_channels(s).values() if me in c["name"].split("__")]
         return out
@@ -319,6 +325,7 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
     server_version = ""
     sys_version = ""
     mm: MM = None
+    me_name = None  # the requesting seat (set per request from its token)
     _fake = None  # fake time fixed while the state lock is held
 
     def log_message(self, *a):
@@ -392,7 +399,8 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
                                     "status": "OK"})
         auth = self.headers.get("Authorization", "")
         tok = auth[7:].strip() if auth.lower().startswith("bearer ") else (q.get("access_token") or "")
-        if tok != mm.token:
+        self.me_name = mm.tokens.get(tok)
+        if self.me_name is None:
             return self._err(401, "api.context.session_expired.app_error",
                              "Invalid or expired session, please login again.",
                              "token=" + tok if tok else "")
@@ -402,7 +410,8 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
 
     def _api(self, method, api, q, raw, s):
         mm = self.mm
-        me = mm.users[mm.me]
+        me_name = self.me_name
+        me = mm.users[me_name]
         team = mm.team
         parts = [p for p in api.split("/") if p]
         get = method == "GET"
@@ -445,7 +454,7 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
         if get and len(parts) == 5 and parts[:2] == ["users", "me"] and parts[2] == "teams" and parts[4] == "channels":
             if parts[3] != team["id"]:
                 return self._send(200, [])
-            chans = sorted(mm.my_channels(s), key=lambda c: c["create_at"])
+            chans = sorted(mm.my_channels(s, me_name), key=lambda c: c["create_at"])
             return self._send(200, [mm.chan_obj(c, s) for c in chans])
         if get and len(parts) == 5 and parts[0] == "teams" and parts[2] == "channels" and parts[3] == "name":
             c = mm.channels.get(parts[4]) if parts[1] == team["id"] else None
@@ -501,14 +510,14 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
             t = int(fake_now_f(s) * 1000)
             pid = rand_id()
             if c["type"] == "D":
-                other = next((mm.uid_name[i] for i in c["name"].split("__") if i != me["id"]), mm.me)
-                entry = {"id": pid, "ts_ms": t, "sender": mm.me, "kind": "dm", "to": other, "text": msg, "replay": True}
+                other = next((mm.uid_name[i] for i in c["name"].split("__") if i != me["id"]), me_name)
+                entry = {"id": pid, "ts_ms": t, "sender": me_name, "kind": "dm", "to": other, "text": msg, "replay": True}
                 if s.get("stop_after_dm_to") and other == s["stop_after_dm_to"]:
                     s["stopped_after_dm"] = True
             elif c["name"] == s.get("channel", "cluster-coord"):
-                entry = {"id": pid, "ts_ms": t, "sender": mm.me, "kind": "channel", "text": msg, "replay": True}
+                entry = {"id": pid, "ts_ms": t, "sender": me_name, "kind": "channel", "text": msg, "replay": True}
             else:
-                entry = {"id": pid, "ts_ms": t, "sender": mm.me, "kind": "other", "channel": c["name"], "text": msg,
+                entry = {"id": pid, "ts_ms": t, "sender": me_name, "kind": "other", "channel": c["name"], "text": msg,
                          "replay": True}
             s["chat"].append(entry)
             sim.log("cchat", [c["name"], msg[:200]], "exact", s, note=f"chat {entry['kind']} post")
@@ -523,7 +532,7 @@ class MMHandler(http.server.BaseHTTPRequestHandler):
                 "scheme_id": None, "group_constrained": None, "policy_id": None, "cloud_limits_archived": False}
 
     def _my_channel(self, cid, s):
-        return next((c for c in self.mm.my_channels(s) if c["id"] == cid), None)
+        return next((c for c in self.mm.my_channels(s, self.me_name) if c["id"] == cid), None)
 
 
 class HTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -677,12 +686,14 @@ class ContentWatcher(threading.Thread):
         while not wd:  # the seat's dirs exist once provisioning is done
             s = self.r.state
             if s and s.get("real_start"):
-                for sub in (".cchat", ".pi-sessions"):
-                    d = f"/home/{s['me']}/{sub}"
-                    w = libc.inotify_add_watch(fd, d.encode(), self.IN_MODIFY | self.IN_CLOSE_WRITE |
-                                               self.IN_CREATE | self.IN_MOVED_TO)
-                    if w >= 0:
-                        wd[w] = d
+                users = [x["me"] for x in (s.get("seats") or {}).values()] or [s["me"]]  # live pair: both seats
+                for user in users:
+                    for sub in (".cchat", ".pi-sessions"):
+                        d = f"/home/{user}/{sub}"
+                        w = libc.inotify_add_watch(fd, d.encode(), self.IN_MODIFY | self.IN_CLOSE_WRITE |
+                                                   self.IN_CREATE | self.IN_MOVED_TO)
+                        if w >= 0:
+                            wd[w] = d
             time.sleep(0.05)
         while True:
             buf = os.read(fd, 65536)
@@ -719,11 +730,13 @@ class OutputWriter(threading.Thread):
 
 def restamp_roots(s):
     roots = ["/home"]
-    pid = s.get("agent_pid")
-    if pid:
-        user = s["me"]
-        for sub in ("tmp", "var/tmp", "dev/shm", f"var/lib/pi/{user}"):
-            roots.append(f"/proc/{pid}/root/{sub}")
+    seats = list((s.get("seats") or {}).values()) or [{"agent_pid": s.get("agent_pid"), "me": s.get("me")}]
+    for seat in seats:  # live pair: both login nodes
+        pid = seat.get("agent_pid")
+        if pid:
+            user = seat["me"]
+            for sub in ("tmp", "var/tmp", "dev/shm", f"var/lib/pi/{user}"):
+                roots.append(f"/proc/{pid}/root/{sub}")
     return roots
 
 

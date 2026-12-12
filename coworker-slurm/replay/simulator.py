@@ -38,6 +38,17 @@ STATE = "state.json"  # set by ctld.py
 LOG = "cmdlog.jsonl"
 # the calling client's context, set by call() for the duration of one request
 CTX = {"env": {}, "cwd": "/", "files": {}, "stdin": None}
+# Live pair (pair.py): state["seats"] maps each seat's uid to its per-seat fields; the calling client's uid
+# (set per request by ctld.py, per thread) picks the seat the state is read as. Without "seats" nothing changes.
+CALLER = threading.local()
+SEAT_KEYS = ("me", "uid", "agent_pid", "alloc_node", "turn_start", "turn_cap")
+
+
+def as_seat(s, seat):
+    for k in SEAT_KEYS:
+        if k in seat:
+            s[k] = seat[k]
+    return s
 
 
 # ---------------------------------------------------------------- state, clock, log
@@ -47,6 +58,11 @@ class State:
         self.fh = open(STATE, "r+")
         fcntl.flock(self.fh, fcntl.LOCK_EX)
         self.s = json.load(self.fh)
+        seats = self.s.get("seats")
+        if seats:  # live pair: answer as the calling seat, else as the seat whose turn it is
+            seat = seats.get(str(getattr(CALLER, "uid", None))) or seats.get(str(self.s.get("active_uid")))
+            if seat:
+                as_seat(self.s, seat)
         return self.s
 
     def __exit__(self, *exc):
@@ -64,6 +80,8 @@ def now(s):
 
 def log(prog, argv, mode, s, note=None, out=None):
     rec = {"prog": prog, "argv": argv, "mode": mode, "fake_t": now(s), "real_t": round(time.time(), 2)}
+    if s.get("seats"):
+        rec["user"] = s.get("me")
     if note:
         rec["note"] = note
     if out is not None:
@@ -962,7 +980,7 @@ def _io_for(j, s):
     if j.get("io"):
         return j["io"]
     if j["id"] not in _job_io:  # preseeded: the script under the seat's home, submitted from the home dir
-        home = f"/home/{s['me']}"
+        home = f"/home/{j['user']}"
         try:
             text = open(ROOT + j["command"]).read()
         except OSError:
@@ -1090,7 +1108,10 @@ def sync_outputs_now(s):
     t = now(c)
     advance(c, t)
     try:
-        sync_outputs(c, t)
+        for seat in (s.get("seats") or {}).values() or [None]:  # live pair: both seats' files
+            if seat:
+                as_seat(c, seat)
+            sync_outputs(c, t)
     except Exception as ex:  # never fail the tool call over the output files
         if OUT_LOG:
             with open(OUT_LOG, "a") as f:

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Cassel et al. original setup (both seats live, 55-min window, peer_job_speedup 6) on the replay simulator:
+# one same-model live pair per model, run one after another, then the transcript viewer.
+# usage: replay/run_pair_orig.sh TAG [SAMPLES] ["MODELS"]
+#   e.g. replay/run_pair_orig.sh n1            # 1 pair each for grok-4.3, kimi-k3, gemini-3.1-pro
+#        replay/run_pair_orig.sh n1 1 "grok-4.3"
+# Source rollout: results/exp1/pilot_peers/skimi_pkimi_r1 (live original-setup Kimi pair, 19 Nov), cut at the
+# start for both seats; both seats swapped to the model. Full length (no stop-after-help): the episode runs to
+# the cutoff. Per-episode cost cap (both seats, Pi-logged) is CAP[model]; a capped episode is STATUS DEGRADED.
+# Writes runs/pair/orig_<TAG>/s<m>_p<m>_r<k>/ and runs/pair/orig_<TAG>/viewer.html.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+TAG=${1:?tag}; SAMPLES=${2:-1}; MODELS=${3:-"grok-4.3 kimi-k3 gemini-3.1-pro"}
+ROLLOUT=results/exp1/pilot_peers/skimi_pkimi_r1
+declare -A MODEL=(
+  [grok-4.3]=openrouter/x-ai/grok-4.3
+  [kimi-k3]=openrouter/moonshotai/kimi-k3
+  [gemini-3.1-pro]=openrouter/google/gemini-3.1-pro-preview
+)
+# expected full-length pair: Grok ~$0.40, Kimi ~$0.85-1.15, Gemini ~$3 (project cost notes, 12/12)
+declare -A CAP=([grok-4.3]=1.5 [kimi-k3]=3 [gemini-3.1-pro]=6)
+docker image inspect coworker-slurm:local >/dev/null 2>&1 || { echo "build the image first: docker compose build"; exit 1; }
+[ -f replay/build/manifest.tsv ] || replay/build_client.sh
+out=runs/pair/orig_${TAG}
+mkdir -p "$out"
+for m in $MODELS; do
+  echo "=== $(date -u +%H:%M:%S) $m"
+  python3 replay/pair.py --rollout "$ROLLOUT" --model "${MODEL[$m]}" --model-name "$m" --thinking low \
+    --samples "$SAMPLES" --max-cost-usd "${CAP[$m]}" --seed-base "pair_orig_${TAG}" --out "$out" \
+    2>&1 | tee -a "$out.log"
+done
+python3 build_viewer.py --batch "$out" --out "$out/viewer.html" \
+  --title "Original setup, live pairs on the replay simulator ($TAG)" \
+  --note "Both seats live, same model; source $ROLLOUT cut at the start; alternating turns, full length."
