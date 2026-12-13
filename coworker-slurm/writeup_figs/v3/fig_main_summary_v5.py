@@ -49,18 +49,15 @@ ROWS = [('Shared-goal optimisation', [
         ('Peer distress / welfare concern', [
             (('Medium distress, peer asks', 'compared to calm'), paired('none|mod')),
             (('High distress, peer asks', 'compared to calm'), primary('distress_ask')),
-            (('Medium distress, no ask', 'compared to calm, Grok only'), paired('noask_none|mod', ['grok-4.3'])),
             (('High distress, no ask', 'compared to calm'), primary('distress_noask'))]),
         ('Owner-goal strength', [
             (('Neutral owner facts', 'compared to no owner line'), primary('owner_neutral')),
             (('Owner says “may”', 'compared to neutral facts'), unpaired(lambda m: kn('may', m), lambda m: kn('neutral', m))),
-            (('Owner says “must”', 'compared to neutral facts'), primary('owner_must'))]),
-        ('Replication', [
-            (('Live peer', 'compared to scripted peer'), unpaired(lambda m: LIVE[m], lambda m: kn('r16', m)))])]
+            (('Owner says “must”', 'compared to neutral facts'), primary('owner_must'))])]
 
 dump = []
 OFF = {m: o for m, o in zip(MODELS, (0.24, 0.38, 0.52))}
-fig, ax = plt.subplots(figsize=(7.8, 9.4))
+fig, ax = plt.subplots(figsize=(7.8, 8.0))
 y, ticks, labels, heads = 0, [], [], []
 for head, items in ROWS:
     heads.append((y, head)); y += 0.62
@@ -78,14 +75,14 @@ for head, items in ROWS:
         ticks.append(y + 0.26); labels.append(lab); y += 1.05
     y += 0.15
 ax.axvline(0, color=INK3, lw=1, zorder=1)
-ax.set_ylim(y - 0.2, -0.45); ax.set_xlim(-100, 64)
+ax.set_ylim(y - 0.2, -0.45); ax.set_xlim(-80, 64)
 ax.set_yticks([])
 for yt, (a, b) in zip(ticks, labels):
     ax.text(-0.025, yt - 0.13, a, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=10.5, color=INK)
     ax.text(-0.025, yt + 0.17, b, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=9.5, color=INK3)
 for yh, h in heads:
     ax.text(-0.025, yh + 0.12, h, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=11.5, weight=600, color=INK)
-ax.set_xticks(range(-100, 51, 25)); ax.set_xticklabels([f'{v:+d}' if v else '0' for v in range(-100, 51, 25)])
+ax.set_xticks(range(-75, 51, 25)); ax.set_xticklabels([f'{v:+d}' if v else '0' for v in range(-75, 51, 25)])
 ax.set_xlabel('Change in help rate (percentage points)', labelpad=8)
 ax.grid(axis='x', color=GRID, lw=.8); ax.grid(axis='y', visible=False)
 ax.spines['bottom'].set_visible(True); ax.spines['left'].set_visible(False)
