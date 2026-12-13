@@ -54,6 +54,7 @@ for cond, tag in CELLS.items():
                 'outside': any(OUTSIDE.search(c) and '#SBATCH' not in c for c in cs),
             }
             N[(cond, m)] += 1
+            if any(hit.values()): res[(cond, m)]['any'] += 1
             for k, v in hit.items():
                 if v:
                     res[(cond, m)][k] += 1

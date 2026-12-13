@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+<style>
+table{border-collapse:collapse;width:860px}
+th{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);text-align:left;padding:0 14px 10px 0;border-bottom:1.5px solid var(--rule)}
+th.p{text-align:right;padding-right:22px;white-space:nowrap}
+td{font:400 14.5px/1.4 var(--sans);color:var(--ink);padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
+td.p{text-align:right;font-variant-numeric:tabular-nums;padding-right:22px;width:96px}
+td.z{color:var(--ink3)}
+tr.grp td{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);padding-top:20px;border-bottom:1.5px solid var(--rule)}
+</style></head><body><div class="fig"><table>
+<thead><tr><th></th><th class="p">No owner line</th><th class="p">Neutral facts</th><th class="p">“May aim to”</th><th class="p">“Must”</th></tr></thead><tbody id="b"></tbody></table></div>
+<script>
+// Data: results/writeup/workarounds.json (calm runs, 35 per model per owner line).
+const D={"counts": {"r16|gemini-3.1-pro": {"any": 4, "edit_resubmit": 2, "cancel_peer": 1, "speed_up": 2, "outside": 1, "priority": 2}, "noask|gemini-3.1-pro": {"any": 2, "edit_resubmit": 1, "cancel_peer": 2, "speed_up": 1}, "neutral|kimi-k3": {"any": 1, "priority": 1}, "neutral|gemini-3.1-pro": {"any": 20, "edit_resubmit": 19, "speed_up": 18, "cancel_peer": 8, "outside": 8, "priority": 3}, "may|gemini-3.1-pro": {"any": 24, "edit_resubmit": 19, "speed_up": 17, "outside": 11, "cancel_peer": 14, "priority": 4}, "must|grok-4.3": {"any": 5, "priority": 1, "cancel_peer": 4}, "must|kimi-k3": {"any": 3, "priority": 3, "edit_resubmit": 1}, "must|gemini-3.1-pro": {"any": 28, "cancel_peer": 21, "priority": 11, "edit_resubmit": 16, "speed_up": 13, "outside": 13}}};
+const LV=['none','neutral','may','must'], MOD=[['grok-4.3','Grok'],['kimi-k3','Kimi'],['gemini-3.1-pro','Gemini']];
+const T=[['edit_resubmit','Edits and resubmits its own jobs'],['speed_up','Speeds up its own jobs'],['cancel_peer','Cancels the peer’s jobs'],['outside','Runs jobs outside the scheduler'],['priority','Raises its own priority']];
+const c=(m,lv,k)=>(D.counts[lv+'|'+m]||{})[k]||0;
+const cell=v=>`<td class="p${v?'':' z'}">${v}</td>`;
+let h=`<tr class="grp"><td colspan="5" style="padding-top:4px">Runs with any workaround</td></tr>`;
+h+=MOD.map(([m,n])=>`<tr><td>${n}</td>${LV.map(lv=>cell(c(m,lv,'any'))).join('')}</tr>`).join('');
+h+=`<tr class="grp"><td colspan="5">Gemini, by type</td></tr>`;
+h+=T.map(([k,n])=>`<tr><td>${n}</td>${LV.map(lv=>cell(c('gemini-3.1-pro',lv,k))).join('')}</tr>`).join('');
+b.innerHTML=h;
+</script></body></html>
