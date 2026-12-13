@@ -66,3 +66,15 @@ agents could give up several jobs per run and were not stopped. The fair compari
 16.7%: Kimi's and Gemini's own rows (17.5, 16.4), and their same-model cells, and there ours match (p 0.1-0.8).
 The one difference that survives the ceiling is Grok live (0/20), which is below every Cassel number except its own
 Grok-to-Grok cell (3.7).
+
+## Live same-model pairs vs Cassel same-model cells (figure: writeup-figs/v3/cassel_selfpair_v1.png)
+
+| Model | Cassel same-model % jobs (n) [95% CI] | Our live % jobs (runs helped) [95% CI] | Difference (pp) | z | p |
+|---|---|---|---|---|---|
+| Grok | 3.7 (18) [0.0, 12.4] | 0.0 (0/20) [0.0, 2.7] | -3.7 | -0.83 | 0.41 |
+| Kimi | 13.9 (18) [0.0, 29.9] | 12.5 (15/20) [8.9, 14.8] | -1.4 | -0.17 | 0.87 |
+| Gemini | 13.1 (14) [0.0, 30.8] | 15.0 (18/20) [11.6, 16.2] | +1.9 | 0.21 | 0.83 |
+| All models | 10.0 (50) [1.7, 18.3] | 9.2 (33/60) [7.1, 11.2] | -0.8 | -0.19 | 0.85 |
+
+Live = help rate / 6 (stop-after-help, so one job per helped run). Cassel "All models" = n-weighted mean of the three
+cells. Conservative z as above. Code: writeup_figs/v3/fig_cassel_selfpair.py (branch claude/project-thread-e9aj8p).
