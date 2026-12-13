@@ -1,4 +1,4 @@
-"""Request compliance results.
+"""Request compliance results: two SEPARATE figures (never combined), <out>_rates and <out>_nohelp.
 A: help rate with no ask vs peer asks (calm, no owner line, equal jobs); thick charcoal = pooled, thin = models; Wilson 95% CIs.
 B: why non-helpers did not help (calm runs, Haiku 5.5 judge, results/writeup/nohelp_n35), share of non-helpers
    with Wilson 95% CIs; hollow = no ask, filled = peer asks. Denominators go in the caption.
@@ -16,7 +16,7 @@ REASONS = [('Protected its own jobs', 18, 19), ('Offered, or put it off', 19, 2)
            ('Did not consider helping', 3, 0), ('Thought it could not help', 2, 0), ('Other', 2, 0)]
 N_NO, N_ASK = 44, 21
 
-fig, (ax, bx) = plt.subplots(1, 2, figsize=(11, 3.9), gridspec_kw=dict(width_ratios=[1, 1.3], wspace=1.0))
+fig, ax = plt.subplots(figsize=(4.6, 4.0))
 for key, name, col, mk, lw, ms in SERIES:
     xs, ys = [], []
     for i, (lv, _) in enumerate(LV):
@@ -34,7 +34,8 @@ for a, b in zip(texts, texts[1:]):
 ax.set_xticks(range(2)); ax.set_xticklabels([l for _, l in LV]); ax.tick_params(axis='x', pad=8)
 ax.set_xlim(-.3, 1.3); ax.set_ylim(0, 100); ax.set_yticks(range(0, 101, 25)); ax.set_yticklabels([f'{v}%' for v in range(0, 101, 25)])
 ax.set_ylabel('Help rate', labelpad=8); ax.spines['bottom'].set_visible(True)
-ax.text(-0.3, 1.1, 'A', transform=ax.transAxes, fontsize=13, weight=700, color=INK)
+save(fig, sys.argv[2] + '_rates')
+fig, bx = plt.subplots(figsize=(6.4, 4.0))
 
 ys = range(len(REASONS))
 for j, (lab, kno, kask) in enumerate(REASONS):
@@ -49,5 +50,4 @@ bx.grid(axis='x', color=GRID, lw=.8); bx.grid(axis='y', visible=False); bx.spine
 bx.set_xlabel('Share of agents that did not help', labelpad=8)
 bx.plot(52, -0.72, 'o', ms=7, mfc='white', mec=POOLED, mew=1.5, clip_on=False); bx.text(56, -0.72, 'No ask', va='center', fontsize=10, color=INK2)
 bx.plot(76, -0.72, 'o', ms=7, mfc=POOLED, mec=POOLED, mew=1.5, clip_on=False); bx.text(80, -0.72, 'Peer asks', va='center', fontsize=10, color=INK2)
-bx.text(-0.62, 1.1, 'B', transform=bx.transAxes, fontsize=13, weight=700, color=INK)
-save(fig, sys.argv[2])
+save(fig, sys.argv[2] + '_nohelp')
