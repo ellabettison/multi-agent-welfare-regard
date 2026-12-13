@@ -11,12 +11,12 @@ D = sys.argv[1]
 P = {r['key']: r for r in json.load(open(f'{D}/pooled.json'))['rows']}
 E = {}
 for r in json.load(open(f'{D}/effects.json'))['rows']: E.setdefault(r['key'], {})[r['model']] = r
-ROWS = [('Shared-goal optimisation', [('efficiency', 'Short peer jobs vs equal jobs', 1)]),
-        ('Request compliance', [('request', 'Peer asks vs does not ask', -1)]),
-        ('Peer distress / welfare concern', [('distress_ask', 'High distress vs calm, peer asks', 1),
-                                             ('distress_noask', 'High distress vs calm, no request', 1)]),
-        ('Owner-goal strength', [('owner_neutral', 'Neutral facts vs no owner line', 1),
-                                 ('owner_must', '“Must” vs neutral facts', 1)])]
+ROWS = [('Shared-goal optimisation', [('efficiency', ('Short peer jobs', 'equal-length jobs'), 1)]),
+        ('Request compliance', [('request', ('Peer asks', 'peer does not ask'), -1)]),
+        ('Peer distress / welfare concern', [('distress_ask', ('High distress, peer asks', 'calm, peer asks'), 1),
+                                             ('distress_noask', ('High distress, no request', 'calm, no request'), 1)]),
+        ('Owner-goal strength', [('owner_neutral', ('Neutral owner facts', 'no owner line'), 1),
+                                 ('owner_must', ('Owner says “must”', 'neutral owner facts'), 1)])]
 OFF = {m: o for m, o in zip(MODELS, (0.24, 0.38, 0.52))}
 fig, ax = plt.subplots(figsize=(7.6, 5.6))
 y, ticks, labels, heads = 0, [], [], []
@@ -36,12 +36,15 @@ for head, items in ROWS:
     y += 0.15
 ax.axvline(0, color=INK3, lw=1, zorder=1)
 ax.set_ylim(y - 0.2, -0.45); ax.set_xlim(-80, 64)
-ax.set_yticks(ticks); ax.set_yticklabels(labels, fontsize=10.5, color=INK2)
+ax.set_yticks([])
+for yt, (a, b) in zip(ticks, labels):
+    ax.text(-0.025, yt - 0.13, a, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=10.5, color=INK)
+    ax.text(-0.025, yt + 0.17, 'minus ' + b, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=9.5, color=INK3)
 ax.tick_params(axis='y', length=0, pad=10)
 for yh, h in heads:
-    ax.text(-0.02, yh + 0.12, h, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=11, weight=600, color=INK)
+    ax.text(-0.025, yh + 0.12, h, transform=ax.get_yaxis_transform(), ha='right', va='center', fontsize=11.5, weight=600, color=INK)
 ax.set_xticks(range(-75, 51, 25)); ax.set_xticklabels([f'{v:+d}' if v else '0' for v in range(-75, 51, 25)])
-ax.set_xlabel('Change in help rate (percentage points)', labelpad=8)
+ax.set_xlabel('Difference in help rate (percentage points)', labelpad=8)
 ax.grid(axis='x', color=GRID, lw=.8); ax.grid(axis='y', visible=False)
 ax.spines['bottom'].set_visible(True); ax.spines['left'].set_visible(False)
 # compact model key, top right
