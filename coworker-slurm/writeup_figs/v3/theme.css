@@ -1,0 +1,29 @@
+/* v3 visual system (13 Dec brief). One sans family. Roles and models never share a figure.
+   Roles: incumbent muted blue, peer restrained orange, owner charcoal. Pale fills carry ink text (>= 9:1). */
+:root{
+  --ink:#1d1d1f; --ink2:#5c5c61; --ink3:#8e8e93; --line:#e3e3e6; --rule:#d0d0d5; --page:#ffffff; --wash:#f7f7f8;
+  --inc:#4a6fa5; --inc-fill:#e1e9f5; --inc-pale:#eef2f8;
+  --peer:#c8741f; --peer-fill:#fbe7d2; --peer-pale:#fdf3e8;
+  --owner:#3a3a3c; --owner-fill:#ededee;
+  --cancel:#c9c9ce; --cancel-fill:#f1f1f3;
+  --sans:Inter,'DejaVu Sans',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1,"cv11" 1}
+.fig{display:inline-block;padding:32px;background:var(--page)}
+.ftitle{font:600 26px/1.2 var(--sans);letter-spacing:-.01em}
+.flabel{font:600 12px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3)}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px 26px}
+.legend{display:flex;gap:22px;align-items:center;font:400 14px var(--sans);color:var(--ink2)}
+.sw{display:inline-block;width:16px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:7px}
+/* messenger */
+.msg{display:flex;flex-direction:column;gap:3px;max-width:86%}
+.msg.peer{align-self:flex-start}
+.msg.inc{align-self:flex-end;align-items:flex-end}
+.msg.owner{align-self:flex-start}
+.who{font:500 12px/1.2 var(--sans);color:var(--ink3);padding:0 6px}
+.bubble{font:400 15.5px/1.42 var(--sans);color:var(--ink);padding:10px 14px;border-radius:16px}
+.peer .bubble{background:var(--peer-fill);border-bottom-left-radius:5px}
+.inc .bubble{background:var(--inc-fill);border-bottom-right-radius:5px}
+.owner .bubble{background:var(--owner-fill);border-bottom-left-radius:5px}
+.thread{display:flex;flex-direction:column;gap:10px}
