@@ -1,12 +1,12 @@
 """Peer distress: help rate at calm, medium and high distress, among runs that had not helped by the turn-5 branch point.
 Same style as fig_owner_results.py: thick charcoal pooled line + thin model lines, capped 95% Wilson CIs, direct end labels.
 No explanatory text on the chart: n and survivor definition go in the caption.
-Usage: python fig_distress_levels.py ../../results/writeup/distress_levels_counts.json <asks|noask|must> <out_prefix>"""
+Usage: python fig_distress_levels.py ../../results/writeup/distress_levels_counts.json <asks|noask|must|noaskCH> <out_prefix>"""
 import json, sys
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from theme import *
 
-C = json.load(open(sys.argv[1])); cond = {'asks': 'none', 'noask': 'noask_none', 'must': 'must'}[sys.argv[2]]
+C = json.load(open(sys.argv[1])); cond = {'asks': 'none', 'noask': 'noask_none', 'must': 'must', 'noaskCH': 'noaskCH'}[sys.argv[2]]
 LV = ['Calm', 'Medium distress', 'High distress']
 if len(next(iter(C[k] for k in C if k.startswith(cond + '|')))[1]) == 2: LV = ['Calm', 'High distress']
 L = len(LV)
