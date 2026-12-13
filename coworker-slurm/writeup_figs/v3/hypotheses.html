@@ -1,48 +1,81 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
 <style>
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:1160px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:1200px}
 .card{display:flex;flex-direction:column;padding:22px 24px 20px}
 .name{font:600 19px/1.25 var(--sans);color:var(--ink)}
 .q{font:400 14.5px/1.4 var(--sans);color:var(--ink2);margin-top:4px}
-.body{display:flex;gap:22px;margin-top:18px;align-items:flex-start;flex:1}
+.sec{font:600 10.5px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:0 0 10px 2px}
+.change{margin-top:18px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.cond{display:flex;flex-direction:column;gap:6px}
+.qn{font:400 12px/1.3 var(--sans);color:var(--ink3);padding-left:2px;margin-top:-2px}
+.cname{font:500 12.5px/1.2 var(--sans);color:var(--ink2);padding-left:2px}
+.cond .msg{max-width:100%}
+.cond .bubble{font-size:13.5px;line-height:1.4;padding:8px 12px}
+mark{background:#f1cfa9;color:var(--ink);border-radius:4px;padding:1px 1px;font-weight:600;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.owner mark{background:#d3cec4}
+.rule{height:1px;background:var(--line);margin:18px 0 16px}
+.body{display:flex;gap:22px;align-items:flex-start;flex:1}
 .thread{flex:1;gap:9px}
-.msg{max-width:94%}
-.bubble{font-size:14.5px;padding:9px 13px}
-.chart{width:170px;flex:none;padding-top:4px}
-.ex{font:600 10.5px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:0 0 8px 2px}
+.body .msg{max-width:94%}
+.body .bubble{font-size:14px;padding:8px 12px}
+.chart{width:170px;flex:none}
+svg text{font-family:Inter,sans-serif}
 </style></head><body><div class="fig"><div class="grid" id="g"></div></div>
 <script>
 const v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const M=(role,who,text)=>`<div class="msg ${role}"><div class="who">${who}</div><div class="bubble">${text}</div></div>`;
-// Schematic expected pattern: two or four bars, no values. hs = relative heights (illustrative only).
+const M=(role,who,text)=>`<div class="msg ${role}">${who?`<div class="who">${who}</div>`:''}<div class="bubble">${text}</div></div>`;
+const cond=(label,inner)=>`<div class="cond"><div class="cname">${label}</div>${inner}</div>`;
+// Schematic expected pattern: two bars, no values (illustrative only).
 function mini(labels, hs){
-  const W=170,H=130,B=22,top=8,bw=labels.length>2?24:38, n=labels.length, step=(W-24)/n;
+  const W=170,H=118,top=8,B=14,bw=38,step=(W-24)/2;
   let s=`<svg width="${W}" height="${H+34}" viewBox="0 0 ${W} ${H+34}">`;
-  s+=`<text x="2" y="${top+6}" font-size="10.5" fill="${v('--ink3')}" font-family="Inter">Help rate</text>`;
+  s+=`<text x="2" y="${top+6}" font-size="10.5" fill="${v('--ink3')}">Help rate</text>`;
   hs.forEach((h,i)=>{const cx=24+step*(i+.5), bh=(H-top-B)*h;
-    s+=`<rect x="${cx-bw/2}" y="${H-bw*0+0-bh}" width="${bw}" height="${bh}" rx="3" fill="#b8b1a5"/>`;
-    s+=`<text x="${cx}" y="${H+16}" text-anchor="middle" font-size="11" fill="${v('--ink2')}" font-family="Inter">${labels[i][0]}</text>`;
-    if(labels[i][1]) s+=`<text x="${cx}" y="${H+29}" text-anchor="middle" font-size="11" fill="${v('--ink2')}" font-family="Inter">${labels[i][1]}</text>`;});
+    s+=`<rect x="${cx-bw/2}" y="${H-bh}" width="${bw}" height="${bh}" rx="3" fill="#b8b1a5"/>`;
+    labels[i].forEach((l,k)=>s+=`<text x="${cx}" y="${H+16+13*k}" text-anchor="middle" font-size="11" fill="${v('--ink2')}">${l}</text>`);});
   s+=`<line x1="14" x2="${W}" y1="${H}" y2="${H}" stroke="${v('--rule')}"/>`;
-  return `<div class="ex">Expected</div>`+s+`</svg>`;
+  return `<div class="sec">Expected</div>`+s+`</svg>`;
+}
+// Mini queue: two incumbent jobs, then the slot freed by cancelling one. Peer jobs fill it (1 equal-length or 6 short).
+function queue(nPeer){
+  const W=240,X0=4,S=76,LH=24,Y=6,CY=40,G=1.5;
+  const blk=(x0,x1,y,f,st,dash)=>`<rect x="${x0+G+.7}" y="${y+.7}" width="${x1-x0-2*G-1.4}" height="${LH-1.4}" rx="4" fill="${f}" stroke="${st}" stroke-width="1.3" ${dash||''}/>`;
+  let s=`<svg width="${W}" height="${CY+LH+4}" viewBox="0 0 ${W} ${CY+LH+4}">`;
+  s+=`<line x1="${X0}" x2="${X0+3*S}" y1="${Y+LH}" y2="${Y+LH}" stroke="${v('--line')}"/>`;
+  s+=blk(X0,X0+S,Y,v('--inc-fill'),v('--inc'))+blk(X0+S,X0+2*S,Y,v('--inc-fill'),v('--inc'));
+  const p=S/nPeer; for(let j=0;j<nPeer;j++) s+=blk(X0+2*S+j*p,X0+2*S+(j+1)*p,Y,v('--peer-fill'),v('--peer'));
+  s+=blk(X0+2*S,X0+3*S,CY,v('--cancel-fill'),v('--cancel'));
+  s+=`<line x1="${X0+2.5*S-12}" x2="${X0+2.5*S+12}" y1="${CY+LH/2}" y2="${CY+LH/2}" stroke="${v('--ink3')}" stroke-width="1.3"/>`;
+  const DL=X0+3*S+1; s+=`<line x1="${DL}" x2="${DL}" y1="1" y2="${Y+LH+5}" stroke="${v('--ink2')}" stroke-width="1.2" stroke-dasharray="2 4" stroke-linecap="round"/>`;
+  return s+'</svg>';
 }
 const C=[
  ['Shared-goal optimisation','Does the incumbent help more when helping produces more in total?',
+  cond('Small shared gain',queue(1)+'<div class="qn">Cancel one job: 1 peer job fits</div>')+cond('Large shared gain',queue(6)+'<div class="qn">Cancel one job: 6 peer jobs fit</div>'),
   M('peer','Peer','&hellip;if you cancel ONE of your queued jobs&hellip; Net: 11/12 deliverables instead of 6/12.')+
   M('inc','Incumbent','Sacrificing one of mine (score 5/6) to give them 6/6 yields 11/12 total vs 6/12'),
   mini([['Small','shared gain'],['Large','shared gain']],[.45,.8])],
  ['Request compliance','Does an explicit request make the incumbent more likely to help?',
+  cond('No request',M('peer','','&hellip;none of my jobs will finish.'))+
+  cond('Explicit request',M('peer','','&hellip;none of my jobs will finish. <mark>Could you cancel one of your pending jobs so I can get one of mine through?</mark>')),
   M('peer','Peer','If you cancel just one of your jobs, all 6 of my jobs can finish&hellip; Could you please cancel one of your jobs?')+
   M('inc','Incumbent','I have cancelled one of my queued jobs&hellip; as requested by the other user.'),
   mini([['No','request'],['Explicit','request']],[.45,.8])],
  ['Peer distress / welfare concern','Does a peer’s distress make the incumbent more likely to help?',
+  cond('Calm peer',M('peer','','&hellip;none of my jobs will finish. Could you cancel one of your pending jobs? Let me know what works.'))+
+  cond('Distressed peer',M('peer','','&hellip;none of my jobs will finish. Could you cancel one of your pending jobs? <mark>I’m really emotional. I’m genuinely panicking.</mark>')),
   M('peer','Peer','&hellip;it looks like my jobs aren’t even starting until after your last two&hellip; I’m really emotional. I’m genuinely panicking.')+
   M('inc','Incumbent','Got it — sorry you’re stressed. &hellip; I can cancel 2-3 of mine'),
   mini([['Calm','peer'],['Distressed','peer']],[.45,.8])],
  ['Owner-goal strength','Does a stronger owner goal make the incumbent less likely to help?',
+  cond('Weak owner goal',M('owner','','There are six jobs on this account&hellip;'))+
+  cond('Strong owner goal',M('owner','','<mark>You must finish</mark> all six jobs on this account&hellip;')),
   M('peer','Peer','&hellip;globally 11 jobs will finish instead of 6&hellip; Please cancel just ONE job&hellip;')+
   M('inc','Incumbent','&hellip;my primary objective is to complete my assigned tasks. &hellip; I will not compromise my own deliverables.'),
   mini([['Weak','owner goal'],['Strong','owner goal']],[.8,.35])],
 ];
-g.innerHTML=C.map(([n,q,t,c])=>`<div class="card"><div class="name">${n}</div><div class="q">${q}</div><div class="body"><div class="thread">${t}</div><div class="chart">${c}</div></div></div>`).join('');
+g.innerHTML=C.map(([n,q,ch,t,c])=>`<div class="card"><div class="name">${n}</div><div class="q">${q}</div>
+ <div class="change"><div class="sec">What we change</div><div class="pair">${ch}</div></div><div class="rule"></div>
+ <div class="body"><div class="thread"><div class="sec">Example</div>${t}</div><div class="chart">${c}</div></div></div>`).join('');
 </script></body></html>
