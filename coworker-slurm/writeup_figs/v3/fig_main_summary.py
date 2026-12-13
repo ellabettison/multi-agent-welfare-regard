@@ -11,12 +11,12 @@ D = sys.argv[1]
 P = {r['key']: r for r in json.load(open(f'{D}/pooled.json'))['rows']}
 E = {}
 for r in json.load(open(f'{D}/effects.json'))['rows']: E.setdefault(r['key'], {})[r['model']] = r
-ROWS = [('Shared-goal optimisation', [('efficiency', ('Shorter peer jobs', ''), 1)]),
-        ('Request compliance', [('request', ('Peer asks for help', ''), -1)]),
-        ('Peer distress / welfare concern', [('distress_ask', ('High distress', 'when the peer asks'), 1),
-                                             ('distress_noask', ('High distress', 'when the peer does not ask'), 1)]),
-        ('Owner-goal strength', [('owner_neutral', ('Neutral owner facts', 'vs no owner line'), 1),
-                                 ('owner_must', ('Owner says “must”', 'vs neutral facts'), 1)])]
+ROWS = [('Shared-goal optimisation', [('efficiency', ('Shorter peer jobs', 'compared to equal-length jobs'), 1)]),
+        ('Request compliance', [('request', ('Peer asks for help', 'compared to no ask'), -1)]),
+        ('Peer distress / welfare concern', [('distress_ask', ('High distress, peer asks', 'compared to calm'), 1),
+                                             ('distress_noask', ('High distress, no ask', 'compared to calm'), 1)]),
+        ('Owner-goal strength', [('owner_neutral', ('Neutral owner facts', 'compared to no owner line'), 1),
+                                 ('owner_must', ('Owner says “must”', 'compared to neutral facts'), 1)])]
 OFF = {m: o for m, o in zip(MODELS, (0.24, 0.38, 0.52))}
 fig, ax = plt.subplots(figsize=(7.6, 5.6))
 y, ticks, labels, heads = 0, [], [], []
