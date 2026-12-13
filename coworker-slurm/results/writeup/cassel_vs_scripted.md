@@ -78,3 +78,12 @@ Grok-to-Grok cell (3.7).
 
 Live = help rate / 6 (stop-after-help, so one job per helped run). Cassel "All models" = n-weighted mean of the three
 cells. Conservative z as above. Code: writeup_figs/v3/fig_cassel_selfpair.py (branch claude/project-thread-e9aj8p).
+
+## Figures (13 Dec, ella: no error bars on Cassel, since per-run spread is unknown)
+
+- writeup-figs/v3/cassel_selfpair_v2.png: Cassel same-model cells (hollow) vs our live same-model pairs (filled).
+- writeup-figs/v3/cassel_rowmean_v1.png: Cassel all-recipient means (hollow) vs our scripted base cell (filled square)
+  vs our live pairs (filled circle). Cassel "All models" = n-weighted mean of the three rows = 23.0% (n=265);
+  scripted pooled 13.3% p = 0.0003, live pooled 9.2% p < 1e-6 (conservative z).
+- Caption note: ours can't exceed ~16.7% (one job in six), because the peer asks for one job and live runs stop at the
+  first cancel; Cassel's agents could give up several jobs.
