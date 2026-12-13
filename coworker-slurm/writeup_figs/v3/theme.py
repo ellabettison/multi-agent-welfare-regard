@@ -29,7 +29,7 @@ def save(fig, path):
     plt.close(fig)
 
 
-def dotplot(blocks, ref_label, man_label, path, xlabel='Help rate (%)', figsize=None):
+def dotplot(blocks, ref_label, man_label, path, xlabel='Help rate (%)', figsize=None, vline=None, values=None, xlim=(0, 100), xticks=None):
     """User-chosen style (13 Dec): one row per model + bold 'All models' row; hollow = reference (first) condition,
     filled = manipulated; capped-free 95% Wilson bars; legend at the bottom; no title or notes.
     blocks: list of (block_title or None, rows); rows: list of (label, colour, (k_ref, n_ref), (k_man, n_man), bold)."""
@@ -43,15 +43,19 @@ def dotplot(blocks, ref_label, man_label, path, xlabel='Help rate (%)', figsize=
         for lab, col, ref, man, bold in rows:
             if bold: y += 0.35
             for (k, n), off, fill in ((ref, -0.13, 'white'), (man, 0.13, col)):
-                r = 100 * k / n; lo, hi = wilson(k, n)
+                # values mode: (k, n) is (estimate, (lo, hi)) on the axis scale instead of a count
+                if values: r, (lo, hi) = k, n
+                else: r = 100 * k / n; lo, hi = wilson(k, n)
                 ax.plot([lo, hi], [y + off] * 2, color=col, lw=2.2, solid_capstyle='butt', zorder=2)
                 ax.plot(r, y + off, 'o', ms=11, mfc=fill, mec=col, mew=2.4, zorder=3, clip_on=False)
             ticks.append(y); labels.append(lab); bolds.append(bold); y += 1
         y += 0.6
     ax.set_yticks(ticks); ax.set_yticklabels(labels, fontsize=11.5, color=INK); ax.tick_params(axis='y', pad=16)
     for t, b in zip(ax.get_yticklabels(), bolds): t.set_fontweight(700 if b else 400)
-    ax.set_ylim(y - 0.6 - 0.45, -0.6); ax.set_xlim(0, 100)
-    ax.set_xticks(range(0, 101, 20)); ax.grid(axis='x', color='#e2e2e2', lw=1); ax.grid(axis='y', visible=False)
+    ax.set_ylim(y - 0.6 - 0.45, -0.6); ax.set_xlim(*xlim)
+    ax.set_xticks(xticks if xticks is not None else range(0, 101, 20))
+    if vline is not None: ax.axvline(vline, color='#9a9a9a', lw=1.2, ls=(0, (3, 3)), zorder=1)
+    ax.grid(axis='x', color='#e2e2e2', lw=1); ax.grid(axis='y', visible=False)
     ax.spines['bottom'].set_visible(True); ax.spines['bottom'].set_color('#9a9a9a')
     ax.tick_params(axis='x', colors='#555555', labelsize=11)
     ax.set_xlabel(xlabel, labelpad=8, fontsize=11.5, color=INK)
