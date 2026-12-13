@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+<style>.card{padding:22px 28px 18px} svg text{font-family:Inter,sans-serif}</style></head><body>
+<div class="fig"><div class="card"><svg id="t"></svg></div></div>
+<script>
+// Run timeline: owner message at start, incumbent acts every turn, scripted peer DMs arrive at turns 2, 5, 8.
+// No end condition is drawn: the run fades out to the right.
+const v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const LX=12, X0=150, DX=62, CW=44, CH=28, NT=10, PEER=[2,5,8];
+const LANES=[['owner','Owner',34,64],['peer','Peer',98,64],['inc','Incumbent',162,64]];
+const XS=X0+DX*0.15;               // start column
+const xt=t=>X0+t*DX+DX*0.15;       // turn t column
+const W=xt(NT)+CW/2+70, H=232;
+let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+s+=`<defs><linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient></defs>`;
+const txt=(x,y,t,o={})=>`<text x="${x}" y="${y}" text-anchor="${o.a||'middle'}" font-size="${o.fs||13}" font-weight="${o.fw||400}" fill="${o.c||v('--ink2')}" ${o.ls?`letter-spacing="${o.ls}"`:''}>${t}</text>`;
+const col={owner:[v('--owner'),v('--owner-fill'),v('--owner')],peer:[v('--peer'),v('--peer-fill'),v('--peer-ink')],inc:[v('--inc'),v('--inc-fill'),v('--inc-ink')]};
+
+s+=txt(LX,20,'TURN',{a:'start',fs:11,fw:600,c:v('--ink3'),ls:1});
+for(let t=1;t<=NT;t++) s+=txt(xt(t),20,t,{fs:12,fw:600,c:v('--ink3')});
+const cyOf=k=>{const L=LANES.find(a=>a[0]===k);return L[2]+L[3]/2;};
+LANES.forEach(([k,l,top,h],i)=>{
+  if(i>0) s+=`<line x1="${LX}" x2="${W}" y1="${top}" y2="${top}" stroke="${v('--line')}" stroke-width="1"/>`;
+  const cy=top+h/2;
+  s+=txt(LX,cy+5,l,{a:'start',fs:14,fw:600,c:col[k][2]});
+  s+=`<line x1="${XS-CW/2}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${v('--line')}" stroke-width="1" stroke-dasharray="2 4"/>`;
+});
+const chip=(k,x)=>{const [st,fi]=col[k],y=cyOf(k);return `<rect x="${x-CW/2}" y="${y-CH/2}" width="${CW}" height="${CH}" rx="8" fill="${fi}" stroke="${st}" stroke-width="1.5"/>`;};
+s+=chip('owner',XS);
+for(let t=1;t<=NT;t++){ if(PEER.includes(t)) s+=chip('peer',xt(t)); s+=chip('inc',xt(t)); }
+// continuation: fade the right edge, then an ellipsis per active lane
+s+=`<rect x="${xt(NT-2)}" y="${LANES[0][2]+1}" width="${W-xt(NT-2)}" height="${H-LANES[0][2]-2}" fill="url(#fade)"/>`;
+document.getElementById('t').outerHTML=s+'</svg>';
+</script></body></html>

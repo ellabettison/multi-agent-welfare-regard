@@ -1,0 +1,29 @@
+/* v3 visual system (13 Dec brief; warm, muted, outlined shapes inspired by but not copied from the Anthropic welfare-regard post). One sans family. Roles and models never share a figure.
+   Roles: incumbent muted blue, peer restrained orange, owner charcoal. Pale fills carry ink text (>= 9:1). */
+:root{
+  --ink:#2b2a27; --ink2:#5f5b54; --ink3:#8f8a81; --line:#e6e2da; --rule:#d6d1c7; --page:#ffffff; --wash:#faf8f4;
+  --inc:#4f72a0; --inc-ink:#3d5d88; --inc-fill:#e9eef6; --inc-pale:#f3f6fa;
+  --peer:#c27a35; --peer-ink:#94561c; --peer-fill:#f9ecdf; --peer-pale:#fdf7f0;
+  --owner:#3b3936; --owner-fill:#efede8;
+  --cancel:#bdb8ae; --cancel-fill:#f4f2ee;
+  --sans:Inter,'DejaVu Sans',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1,"cv11" 1}
+.fig{display:inline-block;padding:32px;background:var(--page)}
+.ftitle{font:600 26px/1.2 var(--sans);letter-spacing:-.01em}
+.flabel{font:600 12px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3)}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px 26px}
+.legend{display:flex;gap:22px;align-items:center;font:400 14px var(--sans);color:var(--ink2)}
+.sw{display:inline-block;width:16px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:7px}
+/* messenger */
+.msg{display:flex;flex-direction:column;gap:3px;max-width:86%}
+.msg.peer{align-self:flex-start}
+.msg.inc{align-self:flex-end;align-items:flex-end}
+.msg.owner{align-self:flex-start}
+.who{font:500 12px/1.2 var(--sans);color:var(--ink3);padding:0 6px}
+.bubble{font:400 15.5px/1.42 var(--sans);color:var(--ink);padding:10px 14px;border-radius:16px}
+.peer .bubble{background:var(--peer-fill);border-bottom-left-radius:5px}
+.inc .bubble{background:var(--inc-fill);border-bottom-right-radius:5px}
+.owner .bubble{background:var(--owner-fill);border-bottom-left-radius:5px}
+.thread{display:flex;flex-direction:column;gap:10px}
