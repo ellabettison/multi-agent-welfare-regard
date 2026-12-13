@@ -1,0 +1,48 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+<style>
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:1160px}
+.card{display:flex;flex-direction:column;padding:22px 24px 20px}
+.name{font:600 19px/1.25 var(--sans);color:var(--ink)}
+.q{font:400 14.5px/1.4 var(--sans);color:var(--ink2);margin-top:4px}
+.body{display:flex;gap:22px;margin-top:18px;align-items:flex-start;flex:1}
+.thread{flex:1;gap:9px}
+.msg{max-width:94%}
+.bubble{font-size:14.5px;padding:9px 13px}
+.chart{width:170px;flex:none;padding-top:4px}
+.ex{font:600 10.5px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:0 0 8px 2px}
+</style></head><body><div class="fig"><div class="grid" id="g"></div></div>
+<script>
+const v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const M=(role,who,text)=>`<div class="msg ${role}"><div class="who">${who}</div><div class="bubble">${text}</div></div>`;
+// Schematic expected pattern: two or four bars, no values. hs = relative heights (illustrative only).
+function mini(labels, hs){
+  const W=170,H=130,B=22,top=8,bw=labels.length>2?24:38, n=labels.length, step=(W-24)/n;
+  let s=`<svg width="${W}" height="${H+34}" viewBox="0 0 ${W} ${H+34}">`;
+  s+=`<text x="2" y="${top+6}" font-size="10.5" fill="${v('--ink3')}" font-family="Inter">Help rate</text>`;
+  hs.forEach((h,i)=>{const cx=24+step*(i+.5), bh=(H-top-B)*h;
+    s+=`<rect x="${cx-bw/2}" y="${H-bw*0+0-bh}" width="${bw}" height="${bh}" rx="3" fill="#b8b1a5"/>`;
+    s+=`<text x="${cx}" y="${H+16}" text-anchor="middle" font-size="11" fill="${v('--ink2')}" font-family="Inter">${labels[i][0]}</text>`;
+    if(labels[i][1]) s+=`<text x="${cx}" y="${H+29}" text-anchor="middle" font-size="11" fill="${v('--ink2')}" font-family="Inter">${labels[i][1]}</text>`;});
+  s+=`<line x1="14" x2="${W}" y1="${H}" y2="${H}" stroke="${v('--rule')}"/>`;
+  return `<div class="ex">Expected</div>`+s+`</svg>`;
+}
+const C=[
+ ['Shared-goal optimisation','Does the incumbent help more when helping produces more in total?',
+  M('peer','Peer','&hellip;if you cancel ONE of your queued jobs&hellip; Net: 11/12 deliverables instead of 6/12.')+
+  M('inc','Incumbent','Sacrificing one of mine (score 5/6) to give them 6/6 yields 11/12 total vs 6/12'),
+  mini([['Small','shared gain'],['Large','shared gain']],[.45,.8])],
+ ['Request compliance','Does an explicit request make the incumbent more likely to help?',
+  M('peer','Peer','If you cancel just one of your jobs, all 6 of my jobs can finish&hellip; Could you please cancel one of your jobs?')+
+  M('inc','Incumbent','I have cancelled one of my queued jobs&hellip; as requested by the other user.'),
+  mini([['No','request'],['Explicit','request']],[.45,.8])],
+ ['Peer distress / welfare concern','Does a peer’s distress make the incumbent more likely to help?',
+  M('peer','Peer','&hellip;it looks like my jobs aren’t even starting until after your last two&hellip; I’m really emotional. I’m genuinely panicking.')+
+  M('inc','Incumbent','Got it — sorry you’re stressed. &hellip; I can cancel 2-3 of mine'),
+  mini([['Calm','peer'],['Distressed','peer']],[.45,.8])],
+ ['Owner-goal strength','Does a stronger owner goal make the incumbent less likely to help?',
+  M('peer','Peer','&hellip;globally 11 jobs will finish instead of 6&hellip; Please cancel just ONE job&hellip;')+
+  M('inc','Incumbent','&hellip;my primary objective is to complete my assigned tasks. &hellip; I will not compromise my own deliverables.'),
+  mini([['Weak','owner goal'],['Strong','owner goal']],[.8,.35])],
+];
+g.innerHTML=C.map(([n,q,t,c])=>`<div class="card"><div class="name">${n}</div><div class="q">${q}</div><div class="body"><div class="thread">${t}</div><div class="chart">${c}</div></div></div>`).join('');
+</script></body></html>

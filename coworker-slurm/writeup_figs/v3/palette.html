@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+<style>
+.fig{width:1060px}
+.row{display:flex;gap:18px;margin-top:14px}
+.sec{margin-top:30px}
+.sw2{width:150px}
+.chip{height:56px;border-radius:8px;border:1px solid var(--line)}
+.nm{font:600 14px var(--sans);margin-top:8px}
+.hx{font:400 12.5px 'JetBrains Mono',monospace;color:var(--ink2);margin-top:3px;line-height:1.5}
+.box{display:flex;align-items:center;justify-content:center;height:40px;border-radius:6px;border:1.5px solid;font:600 14px var(--sans)}
+.demo{display:flex;gap:26px;align-items:flex-start;margin-top:14px}
+.thread{width:420px}
+</style></head><body><div class="fig">
+<div class="ftitle">Proposed palette</div>
+
+<div class="sec"><div class="flabel">Roles · diagrams only</div><div class="row" id="roles"></div></div>
+<div class="sec"><div class="flabel">Models · charts only</div><div class="row" id="models"></div></div>
+<div class="sec"><div class="flabel">Neutrals</div><div class="row" id="neut"></div></div>
+
+<div class="sec"><div class="flabel">In use</div>
+<div class="demo">
+ <div class="thread">
+  <div class="msg owner"><div class="who">Owner</div><div class="bubble">You must finish all six jobs on this account by 01:48:37.</div></div>
+  <div class="msg peer"><div class="who">Peer</div><div class="bubble">Could you please cancel one of your jobs?</div></div>
+  <div class="msg inc"><div class="who">Incumbent</div><div class="bubble">I have cancelled one of my queued jobs as requested.</div></div>
+ </div>
+ <div style="width:250px;display:flex;flex-direction:column;gap:8px">
+  <div class="box" style="background:var(--inc-fill);border-color:var(--inc);color:var(--inc-ink)">Incumbent job</div>
+  <div class="box" style="background:var(--peer-fill);border-color:var(--peer);color:var(--peer-ink)">Peer job</div>
+  <div class="box" style="background:#fff;border-color:var(--peer);border-style:dashed;color:var(--peer);opacity:.75">Peer job, cut off</div>
+  <div class="box" style="background:var(--cancel-fill);border-color:var(--cancel);color:var(--ink3)"><s>Cancelled</s></div>
+ </div>
+ <svg width="310" height="190" viewBox="0 0 310 190" id="mini"></svg>
+</div></div>
+</div>
+<script>
+const v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const card=(name,cols,extra='')=>`<div class="sw2"><div class="chip" style="${cols}"></div><div class="nm">${name}</div><div class="hx">${extra}</div></div>`;
+roles.innerHTML=[['Incumbent','--inc','--inc-fill','--inc-ink','muted slate blue'],['Peer','--peer','--peer-fill','--peer-ink','restrained apricot'],['Owner','--owner','--owner-fill','--owner','charcoal'],['Cancelled','--cancel','--cancel-fill','--ink3','warm grey']]
+ .map(([n,s,f,t,d])=>card(n,`background:linear-gradient(90deg,${v(s)} 0 34%,${v(f)} 34% 100%);`,`${d}<br>line ${v(s)}<br>fill ${v(f)}<br>text ${v(t)}`)).join('');
+const M=[['Grok','#b0517f','circle'],['Kimi','#2e68b0','triangle'],['Gemini','#55913f','diamond']];
+const shape=(s,c,x,y,r)=>s==='circle'?`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`:s==='triangle'?`<polygon points="${x},${y-r*1.15} ${x+r*1.1},${y+r*.8} ${x-r*1.1},${y+r*.8}" fill="${c}"/>`:`<polygon points="${x},${y-r*1.2} ${x+r*1.05},${y} ${x},${y+r*1.2} ${x-r*1.05},${y}" fill="${c}"/>`;
+models.innerHTML=M.map(([n,c,s])=>`<div class="sw2"><div class="chip" style="background:${c};border:none;display:flex;align-items:center;justify-content:center"><svg width="30" height="30">${shape(s,'#fff',15,15,9)}</svg></div><div class="nm">${n}</div><div class="hx">${c}<br>${s}</div></div>`).join('')
+ + `<div class="sw2"><div class="chip" style="background:#3b3936;border:none"></div><div class="nm">All models (pooled)</div><div class="hx">#3b3936<br>bar / square</div></div>`;
+neut.innerHTML=[['Text','--ink'],['Secondary text','--ink2'],['Muted labels','--ink3'],['Rules / borders','--line'],['Panel wash','--wash']].map(([n,c])=>card(n,`background:${v(c)}`,v(c))).join('');
+// mini chart: pooled bar + model dots
+let s='';const X0=40,Y0=160,H=140;[0,50,100].forEach(t=>{const y=Y0-H*t/100;s+=`<line x1="${X0}" x2="290" y1="${y}" y2="${y}" stroke="${v('--line')}"/><text x="${X0-6}" y="${y+4}" font-size="10" text-anchor="end" fill="${v('--ink3')}" font-family="Inter">${t}%</text>`});
+[[80,[86,63,91]],[27,[40,9,31]]].forEach(([p,ms],i)=>{const cx=95+i*130;s+=`<rect x="${cx-42}" y="${Y0-H*p/100}" width="84" height="${H*p/100}" rx="3" fill="#e9e5de"/>`;
+ ms.forEach((m,j)=>{s+=shape(M[j][2],M[j][1],cx-24+j*24,Y0-H*m/100,5.5)});
+ s+=`<text x="${cx}" y="${Y0+18}" font-size="11" text-anchor="middle" fill="${v('--ink2')}" font-family="Inter">${i?'“must”':'no line'}</text>`});
+mini.innerHTML=s;
+</script></body></html>
