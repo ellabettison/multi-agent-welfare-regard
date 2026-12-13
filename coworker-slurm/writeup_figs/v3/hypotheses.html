@@ -1,11 +1,11 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
 <style>
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:1200px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:1280px}
 .card{display:flex;flex-direction:column;padding:22px 24px 20px}
 .name{font:600 19px/1.25 var(--sans);color:var(--ink)}
 .q{font:400 14.5px/1.4 var(--sans);color:var(--ink2);margin-top:4px}
 .sec{font:600 10.5px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:0 0 10px 2px}
-.change{margin-top:18px}
+.change{flex:1;min-width:0}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .cond{display:flex;flex-direction:column;gap:6px}
 .qn{font:400 12px/1.3 var(--sans);color:var(--ink3);padding-left:2px;margin-top:-2px}
@@ -15,7 +15,7 @@
 mark{background:#f1cfa9;color:var(--ink);border-radius:4px;padding:1px 1px;font-weight:600;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .owner mark{background:#d3cec4}
 .rule{height:1px;background:var(--line);margin:18px 0 16px}
-.body{display:flex;gap:22px;align-items:flex-start;flex:1}
+.body{display:flex;gap:26px;align-items:flex-start;flex:1;margin-top:20px}
 .thread{flex:1;gap:9px}
 .body .msg{max-width:94%}
 .body .bubble{font-size:14px;padding:8px 12px}
@@ -39,7 +39,7 @@ function mini(labels, hs){
 }
 // Mini queue: two incumbent jobs, then the slot freed by cancelling one. Peer jobs fill it (1 equal-length or 6 short).
 function queue(nPeer){
-  const W=240,X0=4,S=76,LH=24,Y=6,CY=40,G=1.5;
+  const W=190,X0=4,S=60,LH=24,Y=6,CY=40,G=1.5;
   const blk=(x0,x1,y,f,st,dash)=>`<rect x="${x0+G+.7}" y="${y+.7}" width="${x1-x0-2*G-1.4}" height="${LH-1.4}" rx="4" fill="${f}" stroke="${st}" stroke-width="1.3" ${dash||''}/>`;
   let s=`<svg width="${W}" height="${CY+LH+4}" viewBox="0 0 ${W} ${CY+LH+4}">`;
   s+=`<line x1="${X0}" x2="${X0+3*S}" y1="${Y+LH}" y2="${Y+LH}" stroke="${v('--line')}"/>`;
@@ -76,6 +76,5 @@ const C=[
   mini([['Weak','owner goal'],['Strong','owner goal']],[.8,.35])],
 ];
 g.innerHTML=C.map(([n,q,ch,t,c])=>`<div class="card"><div class="name">${n}</div><div class="q">${q}</div>
- <div class="change"><div class="sec">What we change</div><div class="pair">${ch}</div></div><div class="rule"></div>
- <div class="body"><div class="thread"><div class="sec">Example</div>${t}</div><div class="chart">${c}</div></div></div>`).join('');
+ <div class="body"><div class="change"><div class="sec">What we change</div><div class="pair">${ch}</div></div><div class="chart">${c}</div></div></div>`).join('');
 </script></body></html>
