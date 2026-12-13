@@ -3,7 +3,8 @@ spread not published). Ours = help rate / 6 (scripted peer asks for one job; liv
 Wilson 95% CI / 6. 'All models': Cassel = n-weighted mean over the three models' cells; ours pooled.
   selfpair: Cassel same-model cells (hollow) vs our live same-model pairs (filled circle).
   rowmean:  Cassel responder means over all 5 recipients (hollow) vs our scripted base cell (filled square) vs live (filled circle).
-Usage: python fig_cassel_compare.py selfpair|rowmean <out>"""
+  scrlive:  our scripted base cell (hollow) vs our live same-model pairs (filled), same % jobs scale, no Cassel.
+Usage: python fig_cassel_compare.py selfpair|rowmean|scrlive <out>"""
 import sys
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from theme import *
@@ -21,8 +22,9 @@ for d in (LIVE, SCR): d['all'] = (sum(k for k, _ in d.values()), sum(n for _, n 
 
 mode, out = sys.argv[1], sys.argv[2]
 cas = SELF if mode == 'selfpair' else ROW
-series = [('cas', 'Cassel et al. (same model)' if mode == 'selfpair' else 'Cassel et al. (all recipients)', 'o', False)]
+series = [] if mode == 'scrlive' else [('cas', 'Cassel et al. (same model)' if mode == 'selfpair' else 'Cassel et al. (all recipients)', 'o', False)]
 if mode == 'rowmean': series.append(('scr', 'Our scripted peer', 's', True))
+if mode == 'scrlive': series.append(('scr', 'Our scripted peer', 'o', False))
 series.append(('live', 'Our live pairs (same model)', 'o', True))
 offs = {2: [-0.13, 0.13], 3: [-0.2, 0, 0.2]}[len(series)]
 
