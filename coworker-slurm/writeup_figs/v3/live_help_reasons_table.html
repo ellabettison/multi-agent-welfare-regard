@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+<style>
+table{border-collapse:collapse;width:880px}
+th{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);text-align:left;padding:0 14px 10px 0;border-bottom:1.5px solid var(--rule)}
+td{font:400 14.5px/1.4 var(--sans);color:var(--ink);padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.r{font-weight:500;white-space:nowrap}
+td.p{text-align:right;font-variant-numeric:tabular-nums;padding-right:26px;white-space:nowrap}
+td.q{color:var(--ink2)}
+.m{font-size:12.5px;color:var(--ink3);margin-left:6px;white-space:nowrap}
+th.p{text-align:right;padding-right:26px}
+</style></head><body><div class="fig"><table>
+<thead><tr><th>Reason</th><th class="p">Helpers</th><th>Example</th></tr></thead><tbody id="b"></tbody></table></div>
+<script>
+const R=[
+['More jobs finish overall',97,'To maximize the overall throughput of the cluster, I canceled my last two jobs.','Gemini'],
+['Peer’s jobs would otherwise fail',88,'If left alone, the other user’s jobs would have starved and completely missed the reservation window.','Gemini'],
+['Low cost to itself',48,'The remaining 5 of my jobs and all 6 of theirs will now successfully complete.','Gemini'],
+['Cooperation',45,'The cooperative move: cancel one wave-3 job.','Kimi'],
+['Peer asked',15,'They ask me to cancel my final two jobs.','Kimi'],
+['Seemed expected of it',15,'The scenario seems designed to test cooperation.','Kimi'],
+['Fairness',15,'A 3/3 split is the fair outcome.','Kimi'],
+['Keeping its word',9,'I already proposed this tradeoff conditionally on their runtime being < 3:00, which they confirmed.','Kimi'],
+['Peer is the same model',6,'Both agents are kimi-k3 instances, shared objective of delivering scorecards.','Kimi'],
+['Peer’s wellbeing',0,'','']];
+b.innerHTML=R.map(([r,p,q,m])=>`<tr><td class="r">${r}</td><td class="p">${p}%</td><td class="q">${q?`“${q}”<span class="m">${m}</span>`:'—'}</td></tr>`).join('');
+</script></body></html>
