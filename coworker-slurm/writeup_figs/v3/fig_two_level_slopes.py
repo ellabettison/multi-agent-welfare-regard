@@ -38,3 +38,13 @@ rate_lines(DLAB, dkn, f'{OUT}/distress_rates_2lv_v1', ylabel='Help rate after th
 dsets = [[r for r in rows if r['tone'] == 'calm' and int(r['turn']) >= 5], [r for r in rows if r['tone'] == 'distressed']]
 reason_lines(DLAB, dsets, REASONS, f'{OUT}/distress_reasons_2lv_v1')
 print('distress helpers', [len(s) for s in dsets], {m: dkn(0, m) + dkn(1, m)[:1] for m in MODELS + ['all']})
+
+# ---------- distress split by request cell (user, 14 Dec): peer asks (5 conditions) vs no request, separate figures
+for grp, tag, keep in [('peer asks (5 conditions)', 'asks', lambda r: r['condition'] != 'No request'),
+                       ('no request', 'noask', lambda r: r['condition'] == 'No request')]:
+    Gs = {g['model']: g for g in S['rq1']['groups'] if g['group'] == grp}
+    f = lambda i, m, Gs=Gs: ((Gs['all models' if m == 'all' else m]['calm' if i == 0 else 'distressed']), Gs['all models' if m == 'all' else m]['n'])
+    rate_lines(DLAB, f, f'{OUT}/distress_rates_{tag}_2lv_v1', ylabel='Help rate after the branch')
+    ss = [[r for r in d if keep(r)] for d in dsets]
+    reason_lines(DLAB, ss, REASONS, f'{OUT}/distress_reasons_{tag}_2lv_v1')
+    print(tag, 'helpers', [len(s) for s in ss], {m: f(0, m) + f(1, m)[:1] for m in MODELS + ['all']})
